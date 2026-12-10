@@ -34,19 +34,19 @@
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
       "automerge": true,
-      "platformAutomerge": true
+      "platformAutomerge": false
     },
     {
       "matchManagers": ["nix"],
       "groupName": "nix flake updates",
       "automerge": true,
-      "platformAutomerge": true
+      "platformAutomerge": false
     },
     {
       "matchManagers": ["custom.regex"],
       "groupName": "semantic-release",
       "automerge": true,
-      "platformAutomerge": true
+      "platformAutomerge": false
     }
   ]
 }
