@@ -69,7 +69,6 @@ Conventional Commits; the type decides the release:
 
 - `feat` → minor, `fix` and `perf` → patch, `!` or `BREAKING CHANGE:` → major.
 - `refactor`, `test`, `docs`, `ci`, `build`, `chore` → no release.
-- `chore(deps)` is Renovate's.
 
 Subject in the imperative, lowercase, no period. Add a body when the reason is
 not obvious from the subject.
