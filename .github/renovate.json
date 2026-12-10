@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":separateMultipleMajorReleases",
+    "abandonments:recommended",
+    ":maintainLockFilesWeekly",
+    ":semanticCommits",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Oslo",
+  "schedule": ["before 09:00 on monday"],
+  "labels": ["dependencies"],
+  "commitMessagePrefix": "chore(deps): ",
+  "osvVulnerabilityAlerts": true,
+  "nix": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 09:00 on monday"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "semantic-release packages run through npx in the release workflow",
+      "managerFilePatterns": ["/^\\.github/workflows/release\\.yaml$/"],
+      "matchStrings": ["-p (?<depName>(?:@[\\w-]+/)?[\\w-]+)@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions",
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "matchManagers": ["nix"],
+      "groupName": "nix flake updates",
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "groupName": "semantic-release",
+      "automerge": true,
+      "platformAutomerge": true
+    }
+  ]
+}
