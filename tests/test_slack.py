@@ -28,16 +28,25 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(slack.token_kind("xoxe.xoxb-1-2"), "bot")
         self.assertEqual(slack.token_kind("xapp-1-2"), "unknown")
 
-    def test_file_precedence(self):
-        with mock.patch.dict(os.environ, {"SLACK_TOKEN_FILE": "/env/token"}):
-            self.assertEqual(slack.token_file_path("/flag/token"), "/flag/token")
-            self.assertEqual(slack.token_file_path(), "/env/token")
+    def test_source_precedence(self):
+        env = {"SLACK_TOKEN": "xoxp-env", "SLACK_TOKEN_FILE": "/env/token"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(slack.Client("/flag/token").token_source, "/flag/token")
+            self.assertEqual(slack.Client().token_source, "$SLACK_TOKEN")
+            self.assertEqual(slack.Client().token(), "xoxp-env")
+        with mock.patch.dict(
+            os.environ, {"SLACK_TOKEN_FILE": "/env/token"}, clear=True
+        ):
+            self.assertEqual(slack.Client().token_source, "/env/token")
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(slack.token_file_path(), slack.DEFAULT_TOKEN_FILE)
+            self.assertEqual(slack.Client().token_source, slack.DEFAULT_TOKEN_FILE)
+
+    def test_default_is_not_tool_specific(self):
+        self.assertTrue(slack.DEFAULT_TOKEN_FILE.endswith("slack-cli/token"))
 
     def test_missing_file_names_the_fix(self):
         client = slack.Client("/nonexistent/token")
-        with self.assertRaisesRegex(slack.SlackError, "SLACK_TOKEN_FILE"):
+        with self.assertRaisesRegex(slack.SlackError, "slack login"):
             client.token()
 
     def test_rejects_non_token(self):
@@ -117,6 +126,43 @@ class BotTokenTests(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 slack.run(["help", "search", "--token-file", token_file(d, "xoxb-1")])
         self.assertIn("(user token)", buf.getvalue())
+
+
+class LoginTests(unittest.TestCase):
+    def login(self, target, stdin="xoxb-1-2\n"):
+        auth = {"ok": True, "user": "bot", "team": "Team"}
+        with (
+            mock.patch.object(slack.Client, "call", return_value=auth),
+            mock.patch("sys.stdin", io.StringIO(stdin)),
+            contextlib.redirect_stdout(io.StringIO()) as buf,
+            mock.patch.dict(os.environ, {}, clear=True),
+        ):
+            slack.run(["login", "--token-file", target])
+        return buf.getvalue()
+
+    def test_saves_a_checked_token_privately(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "new", "token")
+            output = self.login(target)
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "xoxb-1-2\n")
+            self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
+        self.assertIn("bot token", output)
+        self.assertNotIn("xoxb-1-2", output)
+
+    def test_refuses_to_replace_a_symlink(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "managed")
+            os.symlink(token_file(d, "xoxp-managed"), target)
+            with self.assertRaisesRegex(slack.SlackError, "symlink"):
+                self.login(target)
+
+    def test_rejects_input_that_is_not_a_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "token")
+            with self.assertRaisesRegex(slack.SlackError, "not contain a Slack token"):
+                self.login(target, stdin="hunter2\n")
+            self.assertFalse(os.path.exists(target))
 
 
 class ConvTypesTests(unittest.TestCase):

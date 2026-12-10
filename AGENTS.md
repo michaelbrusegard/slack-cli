@@ -13,8 +13,12 @@ manifests in `manifests/`.
   write to Slack, how it signs messages, or who it acts for belong in that
   agent's own instructions; the CLI enforces only what is true for every user,
   such as refusing `@here` without `--allow-broadcast`.
-- Keep the token out of output, logs, caches and error messages. Requests carry
-  it only to Slack hosts.
+- Keep the token out of output, logs, caches and error messages. `slack login`
+  writes it to one file with mode 0600, and requests carry it only to Slack
+  hosts.
+- Read tokens through the documented sources only (`--token-file`,
+  `$SLACK_TOKEN`, `$SLACK_TOKEN_FILE`, `~/.config/slack-cli/token`), so the CLI
+  works the same for every user and secret manager.
 - Python has no comments; a docstring states a reason the code cannot show.
 
 ## User and bot tokens

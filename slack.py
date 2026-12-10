@@ -2,9 +2,8 @@
 """slack: a Slack Web API CLI for people and coding agents.
 
 Single file, standard library only. Auth is a Slack user (xoxp-) or bot
-(xoxb-) token read from a file: --token-file, $SLACK_TOKEN_FILE, or the
-sops-nix secret keys/slack-token. The token is never printed, logged, or
-written anywhere.
+(xoxb-) token from --token-file, $SLACK_TOKEN, $SLACK_TOKEN_FILE, or the file
+`slack login` writes. The token is never printed or logged.
 """
 
 import argparse
@@ -12,6 +11,7 @@ import concurrent.futures
 import contextlib
 import datetime as dt
 import difflib
+import getpass
 import hashlib
 import html
 import html.parser
@@ -35,11 +35,10 @@ VERSION = "2.1.0"
 API_BASE = "https://slack.com/api/"
 DEFAULT_TOKEN_FILE = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-    "sops-nix",
-    "secrets",
-    "keys",
-    "slack-token",
+    "slack-cli",
+    "token",
 )
+TOKEN_ENV = "SLACK_TOKEN"
 TOKEN_FILE_ENV = "SLACK_TOKEN_FILE"
 CACHE_DIR = os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "slack-cli"
@@ -159,6 +158,7 @@ def _fake_response(method, params):
 
 
 def token_file_path(flag=None):
+    """The file a token is read from, or saved to by login, ignoring $SLACK_TOKEN."""
     return os.path.expanduser(
         flag or os.environ.get(TOKEN_FILE_ENV) or DEFAULT_TOKEN_FILE
     )
@@ -170,9 +170,14 @@ def token_kind(token):
 
 
 class Client:
-    def __init__(self, token_file=None):
-        self.token_file = token_file_path(token_file)
-        self._token = None
+    def __init__(self, token_file=None, token=None):
+        env_token = os.environ.get(TOKEN_ENV, "").strip()
+        if token is not None:
+            self.token_source, self._token = "the input", token.strip()
+        elif env_token and not token_file:
+            self.token_source, self._token = f"${TOKEN_ENV}", env_token
+        else:
+            self.token_source, self._token = token_file_path(token_file), None
         self.dry_env = os.environ.get(DRY_ENV) == "1"
         self.opener = urllib.request.build_opener(_SafeRedirect())
         self.last_headers = {}
@@ -180,16 +185,15 @@ class Client:
     def token(self):
         if self._token is None:
             try:
-                with open(self.token_file, encoding="utf-8") as f:
-                    tok = f.read().strip()
+                with open(self.token_source, encoding="utf-8") as f:
+                    self._token = f.read().strip()
             except OSError:
                 raise SlackError(
-                    f"no Slack token at {self.token_file}; "
-                    f"set {TOKEN_FILE_ENV} or pass --token-file"
+                    f"no Slack token at {self.token_source}; run `slack login`, set "
+                    f"${TOKEN_ENV} or ${TOKEN_FILE_ENV}, or pass --token-file"
                 ) from None
-            if not tok.startswith("xox"):
-                raise SlackError(f"{self.token_file} does not contain a Slack token")
-            self._token = tok
+        if not self._token.startswith("xox"):
+            raise SlackError(f"{self.token_source} does not contain a Slack token")
         return self._token
 
     def kind(self):
@@ -354,9 +358,9 @@ def format_api_error(method, payload, client):
             f"app's {kind} token scopes and reinstall the app"
         )
     hints = {
-        "invalid_auth": f"token rejected; check {client.token_file}",
+        "invalid_auth": f"token rejected; check {client.token_source}",
         "token_revoked": "token revoked; reinstall the Slack app and update "
-        + client.token_file,
+        + client.token_source,
         "not_authed": "no token sent",
         "not_allowed_token_type": f"{method} does not accept a {kind} token",
         "channel_not_found": "unknown conversation or no access (try: slack channels --refresh)",
@@ -530,6 +534,7 @@ CONV_TYPE_ALIASES = {
 
 class Ctx:
     def __init__(self, json_out=False, refresh=False, long=False, token_file=None):
+        self.token_file = token_file
         self.client = Client(token_file)
         self.cache = Cache(self.client, refresh)
         self.json = json_out
@@ -1538,6 +1543,43 @@ def manifest_scopes(kind):
         return None
 
 
+def cmd_login(ctx, a):
+    target = token_file_path(ctx.token_file)
+    if os.path.islink(target):
+        raise SlackError(
+            f"{target} is a symlink, so something else manages it; "
+            "pass --token-file to save the token somewhere else"
+        )
+    if sys.stdin.isatty():
+        token = getpass.getpass("Slack token (xoxp-... or xoxb-...): ")
+    else:
+        token = sys.stdin.readline()
+    client = Client(token=token)
+    kind = client.kind()
+    r = client.call("auth.test")
+    directory = os.path.dirname(target) or "."
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".token.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(client.token() + "\n")
+    os.replace(tmp, target)
+    info = {
+        "user": r.get("user"),
+        "team": r.get("team"),
+        "token_kind": kind,
+        "token_file": target,
+    }
+    if ctx.json:
+        emit_json(info)
+    else:
+        out(
+            f"logged in as @{info['user']} on {info['team']} with a "
+            f"{info['token_kind']} token; saved to {target}"
+        )
+    if os.environ.get(TOKEN_ENV, "").strip() and not ctx.token_file:
+        warn(f"${TOKEN_ENV} is set and is used instead of {target}")
+
+
 def cmd_whoami(ctx, a):
     r = ctx.client.call("auth.test")
     scopes = header_scopes(ctx.client.last_headers)
@@ -1557,7 +1599,7 @@ def cmd_whoami(ctx, a):
         )
     }
     info["token_kind"] = kind
-    info["token_file"] = ctx.client.token_file
+    info["token_source"] = ctx.client.token_source
     info["scopes"] = scopes
     info["missing_manifest_scopes"] = missing
     if ctx.json:
@@ -1565,7 +1607,7 @@ def cmd_whoami(ctx, a):
     bot = f", bot {info['bot_id']}" if info.get("bot_id") else ""
     out(f"user:  @{info['user']} ({info['user_id']}{bot})")
     out(f"team:  {info['team']} ({info['team_id']})  {info['url']}")
-    out(f"token: {kind} token from {info['token_file']}")
+    out(f"token: {kind} token from {info['token_source']}")
     if kind == "bot":
         out(f"       user-token-only commands: {', '.join(USER_ONLY)}")
     out(f"scopes: {', '.join(scopes) or '(unknown)'}")
@@ -3724,8 +3766,8 @@ Global flags (any position):
   --json              normalized JSON on stdout (every read command; writes print the API response)
   --refresh           refetch cached users/channels/usergroups (cache: ~/.cache/slack-cli, 6-24h TTL)
   --long              multi-line message bodies instead of one line per message
-  --token-file PATH   read the Slack token from PATH (default: $SLACK_TOKEN_FILE, then
-                      ~/.config/sops-nix/secrets/keys/slack-token)
+  --token-file PATH   read the Slack token from PATH instead of $SLACK_TOKEN,
+                      $SLACK_TOKEN_FILE, or ~/.config/slack-cli/token
   -h, --help          help for a command (same as: slack help <command>)"""
 
 USER_ONLY = {
@@ -3780,10 +3822,10 @@ GROUPS = [
             "permalink",
         ],
     ),
+    ("Setup", ["login", "whoami"]),
     (
         "People and conversations",
         [
-            "whoami",
             "users",
             "user",
             "channels",
@@ -3835,11 +3877,11 @@ Text output: one message per line as
 where ⏎ marks a line break, "» " marks the message a permalink pointed at, and bot
 content from blocks, attachments, and files is included.
 
-Auth: a Slack user token (xoxp-) or bot token (xoxb-), read from --token-file,
-$SLACK_TOKEN_FILE, or ~/.config/sops-nix/secrets/keys/slack-token. A bot token works
-for every command except those marked (user token); `slack whoami` shows which kind
-is in use. Never read the token file yourself; use `slack api <method> key=value`
-for anything not covered here.
+Auth: a Slack user token (xoxp-) or bot token (xoxb-), from the first of
+--token-file, $SLACK_TOKEN, $SLACK_TOKEN_FILE, and ~/.config/slack-cli/token, which
+`slack login` writes. A bot token works for every command except those marked
+(user token); `slack whoami` shows which kind is in use. Never read the token
+yourself; use `slack api <method> key=value` for anything not covered here.
 
 Out of scope (needs undocumented APIs or a browser xoxc token): native Slack drafts,
 unread thread replies (Threads view), saved items / Later, huddles, and activity.
@@ -4069,6 +4111,22 @@ def build_parser(name):
         add_dry(p)
     return p
 
+
+command(
+    "login",
+    "check a Slack token and save it for later commands",
+    """\
+Usage: slack login [--token-file PATH]
+
+Prompts for a user (xoxp-) or bot (xoxb-) token, or reads one line from stdin,
+checks it with auth.test, and saves it with mode 0600 to PATH, $SLACK_TOKEN_FILE,
+or ~/.config/slack-cli/token. Refuses to replace a symlink, which another tool
+manages. Get a token by creating a Slack app from one of the example manifests
+(manifests/user.json or manifests/bot.json in the slack-cli repository).
+
+Example:
+  slack login < token.txt""",
+)(cmd_login)
 
 command(
     "whoami",
@@ -4523,7 +4581,7 @@ def run(argv):
     )
     if real in USER_ONLY and ctx.client.kind() == "bot":
         raise SlackError(
-            f"{real} needs a user token (xoxp-), but {ctx.client.token_file} "
+            f"{real} needs a user token (xoxp-), but {ctx.client.token_source} "
             f"holds a bot token: {USER_ONLY[real]}"
         )
     try:

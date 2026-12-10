@@ -17,9 +17,40 @@ slack send '#general' --file msg.txt --dry-run
 Run `slack help` for every command and `slack help <command>` for its flags.
 Add `--json` to any read command for structured output.
 
-## Install
+## Get started
 
-With Nix, add the flake as an input:
+1. Install it:
+   - Without Nix, download `slack.py` from the
+     [latest release](https://github.com/michaelbrusegard/slack-cli/releases/latest)
+     and run it with `python3 -I slack.py` (Python 3.11 or newer).
+   - With Nix, try it with `nix run github:michaelbrusegard/slack-cli -- help`,
+     or see [Nix](#nix) to install it.
+2. Create a Slack app: in [Slack's app settings](https://api.slack.com/apps),
+   choose *Create New App → From a manifest* and paste
+   [`manifests/user.json`](manifests/user.json) or
+   [`manifests/bot.json`](manifests/bot.json). Install it to your workspace and
+   copy the token it shows.
+3. Run `slack login` and paste the token. It checks the token with Slack and
+   saves it to `~/.config/slack-cli/token`, readable only by you.
+4. Run `slack whoami`.
+
+## Token
+
+The CLI uses the first token it finds in:
+
+1. `--token-file PATH`
+2. `$SLACK_TOKEN`, the token itself, for CI and containers
+3. `$SLACK_TOKEN_FILE`, a path, for secret managers that write a file
+4. `$XDG_CONFIG_HOME/slack-cli/token` (`~/.config/slack-cli/token`), which
+   `slack login` writes
+
+`slack whoami` shows where the token came from, the account, whether it is a
+user or bot token, its scopes, and the scopes from the matching example
+manifest that it lacks.
+
+## Nix
+
+Add the flake as an input:
 
 ```nix
 inputs.slack-cli = {
@@ -28,32 +59,18 @@ inputs.slack-cli = {
 };
 ```
 
-and install `inputs.slack-cli.packages.${system}.default`.
-
-Without Nix, download `slack.py` from the
-[latest release](https://github.com/michaelbrusegard/slack-cli/releases/latest)
-and run it with `python3 -I slack.py` (Python 3.11 or newer).
-
-## Token
-
-The CLI reads a Slack token from the first of:
-
-1. `--token-file PATH`
-2. `$SLACK_TOKEN_FILE`
-3. `$XDG_CONFIG_HOME/sops-nix/secrets/keys/slack-token`, which defaults to
-   `~/.config/sops-nix/secrets/keys/slack-token`
-
-Programs started outside your shell may not see `$SLACK_TOKEN_FILE`. The Nix
-package can carry the path instead:
+and install `inputs.slack-cli.packages.${system}.default`. If a secret manager
+such as sops-nix or agenix writes the token to a file, point the package at it.
+The path is then the default for every program that runs `slack`, including
+agents started outside your shell:
 
 ```nix
-inputs.slack-cli.packages.${system}.default.override {
-  tokenFile = config.sops.secrets.slack-token.path;
-}
+home.packages = [
+  (inputs.slack-cli.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
+    tokenFile = config.sops.secrets.slack-token.path;
+  })
+];
 ```
-
-`slack whoami` shows the account, whether the token is a user or bot token, its
-scopes, and the scopes from the matching example manifest that it lacks.
 
 ## User or bot token
 
