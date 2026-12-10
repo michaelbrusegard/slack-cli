@@ -39,7 +39,33 @@
         {
           package = self.packages.${system}.default;
           formatting = treefmt.${system}.config.build.check self;
+          tests =
+            pkgs.runCommand "slack-cli-tests"
+              {
+                src = pkgs.lib.fileset.toSource {
+                  root = ./.;
+                  fileset = pkgs.lib.fileset.unions [
+                    ./slack.py
+                    ./tests
+                  ];
+                };
+                nativeBuildInputs = [ pkgs.python311 ];
+              }
+              ''
+                cd $src
+                HOME=$TMPDIR python3 -I -B -m unittest discover -s tests -v
+                touch $out
+              '';
         }
       );
+
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShellNoCC {
+          packages = [
+            pkgs.python311
+            treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
+          ];
+        };
+      });
     };
 }
