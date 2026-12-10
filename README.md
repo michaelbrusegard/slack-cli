@@ -4,7 +4,7 @@ A command-line client for the Slack Web API, built for people and coding
 agents. It reads channels, DMs, threads, files, canvases and Lists, searches,
 and sends, schedules, edits and reacts. Every write supports `--dry-run`.
 
-It is a single Python file with no dependencies beyond the standard library.
+It needs Python 3.11 or newer and nothing beyond the standard library.
 
 ```text
 slack thread <permalink>                  whole thread, even from a reply link
@@ -19,17 +19,17 @@ Add `--json` to any read command for structured output.
 
 ## Get started
 
-1. Install it:
-   - Without Nix, download `slack.py` from the
-     [latest release](https://github.com/michaelbrusegard/slack-cli/releases/latest)
-     and run it with `python3 -I slack.py` (Python 3.11 or newer).
-   - With Nix, try it with `nix run github:michaelbrusegard/slack-cli -- help`,
-     or see [Nix](#nix) to install it.
+1. Install it. See [Install](#install) for every option; the shortest are:
+
+   ```sh
+   uv tool install git+https://github.com/michaelbrusegard/slack-cli
+   nix profile install github:michaelbrusegard/slack-cli
+   ```
+
 2. Create a Slack app: in [Slack's app settings](https://api.slack.com/apps),
-   choose *Create New App → From a manifest* and paste
-   [`manifests/user.json`](manifests/user.json) or
-   [`manifests/bot.json`](manifests/bot.json). Install it to your workspace and
-   copy the token it shows.
+   choose *Create New App → From a manifest* and paste the output of
+   `slack manifest user` or `slack manifest bot`. Install the app to your
+   workspace and copy the token it shows.
 3. Run `slack login` and paste the token. It checks the token with Slack and
    saves it to `~/.config/slack-cli/token`, readable only by you.
 4. Run `slack whoami`.
@@ -48,7 +48,27 @@ The CLI uses the first token it finds in:
 user or bot token, its scopes, and the scopes from the matching example
 manifest that it lacks.
 
-## Nix
+## Install
+
+The `slack` command needs Python 3.11 or newer.
+
+- **uv or pipx**: `uv tool install git+https://github.com/michaelbrusegard/slack-cli`
+  or `pipx install git+https://github.com/michaelbrusegard/slack-cli`. Upgrade
+  with `uv tool upgrade slack-cli` or `pipx upgrade slack-cli`.
+- **One file**: every
+  [release](https://github.com/michaelbrusegard/slack-cli/releases/latest) has
+  `slack.pyz`, the whole CLI as one executable file:
+
+  ```sh
+  curl -Lo ~/.local/bin/slack https://github.com/michaelbrusegard/slack-cli/releases/latest/download/slack.pyz
+  chmod +x ~/.local/bin/slack
+  ```
+
+- **Nix**: `nix run github:michaelbrusegard/slack-cli -- help` to try it,
+  `nix profile install github:michaelbrusegard/slack-cli` to install it, or
+  the flake input below.
+
+### Nix flake
 
 Add the flake as an input:
 
@@ -86,11 +106,12 @@ may send, react or mark messages read, and how it should sign what it posts.
 
 ## User or bot token
 
-Create a Slack app from one of the manifests in [`manifests/`](manifests):
+Create a Slack app from one of the example manifests, which `slack manifest`
+prints:
 
-- [`user.json`](manifests/user.json) issues a user token (`xoxp-`). The CLI acts
+- `slack manifest user` issues a user token (`xoxp-`). The CLI acts
   as you, and every command works.
-- [`bot.json`](manifests/bot.json) issues a bot token (`xoxb-`) and turns on
+- `slack manifest bot` issues a bot token (`xoxb-`) and turns on
   Socket Mode. The CLI posts as the bot and sees the conversations the bot is
   in.
 
@@ -123,8 +144,10 @@ reactions and user lookup. The other commands need more scopes:
 ## Development
 
 ```sh
-nix develop        # Python 3.11 and the formatters
-nix flake check    # package, unit tests, formatting and linters
+nix develop                               # Python 3.11, the formatters, src/ on PYTHONPATH
+python3 -m slack_cli help                 # run the CLI from the checkout
+python3 -m unittest discover -s tests     # unit tests
+nix flake check                           # package and tests on Python 3.11 and current, release assets, formatting, linters
 nix fmt
 ```
 

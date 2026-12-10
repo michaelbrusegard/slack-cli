@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """slack: a Slack Web API CLI for people and coding agents.
 
-Single file, standard library only. Auth is a Slack user (xoxp-) or bot
+Standard library only. Auth is a Slack user (xoxp-) or bot
 (xoxb-) token from --token-file, $SLACK_TOKEN, $SLACK_TOKEN_FILE, or the file
 `slack login` writes. The token is never printed or logged.
 """
@@ -16,6 +15,8 @@ import hashlib
 import html
 import html.parser
 import http.client
+import importlib.metadata
+import importlib.resources
 import json
 import os
 import re
@@ -31,7 +32,15 @@ import urllib.parse
 import urllib.request
 from typing import ClassVar
 
-VERSION = "2.2.0"
+
+def package_version():
+    try:
+        return importlib.metadata.version("slack-cli")
+    except importlib.metadata.PackageNotFoundError:
+        return "0+unknown"
+
+
+VERSION = package_version()
 API_BASE = "https://slack.com/api/"
 DEFAULT_TOKEN_FILE = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -1528,19 +1537,23 @@ def header_scopes(headers):
     return sorted(s for s in raw.split(",") if s)
 
 
-def manifest_path(kind):
-    directory = os.environ.get("SLACK_CLI_MANIFESTS") or os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "manifests"
+def manifest_text(kind):
+    return (
+        importlib.resources.files("slack_cli")
+        .joinpath("manifests", f"{kind}.json")
+        .read_text(encoding="utf-8")
     )
-    return os.path.join(directory, f"{kind}.json")
 
 
 def manifest_scopes(kind):
     try:
-        with open(manifest_path(kind), encoding="utf-8") as f:
-            return json.load(f)["oauth_config"]["scopes"][kind]
+        return json.loads(manifest_text(kind))["oauth_config"]["scopes"][kind]
     except (OSError, ValueError, KeyError):
         return None
+
+
+def cmd_manifest(ctx, a):
+    sys.stdout.write(manifest_text(a.kind))
 
 
 def cmd_login(ctx, a):
@@ -1615,7 +1628,9 @@ def cmd_whoami(ctx, a):
         out(
             f"scopes in the example {kind} manifest this token lacks: {', '.join(missing)}"
         )
-        out(f"  -> add them and reinstall the Slack app ({manifest_path(kind)})")
+        out(
+            f"  -> add them to the Slack app (see: slack manifest {kind}) and reinstall it"
+        )
 
 
 def user_flags(u, team_id):
@@ -3822,7 +3837,7 @@ GROUPS = [
             "permalink",
         ],
     ),
-    ("Setup", ["login", "whoami"]),
+    ("Setup", ["login", "whoami", "manifest"]),
     (
         "People and conversations",
         [
@@ -4104,6 +4119,8 @@ def build_parser(name):
         p.add_argument("--alt")
         p.add_argument("--allow-broadcast", action="store_true")
         add_dry(p)
+    elif name == "manifest":
+        p.add_argument("kind", choices=["user", "bot"])
     elif name == "api":
         p.add_argument("method")
         p.add_argument("params", nargs="*")
@@ -4121,12 +4138,28 @@ Usage: slack login [--token-file PATH]
 Prompts for a user (xoxp-) or bot (xoxb-) token, or reads one line from stdin,
 checks it with auth.test, and saves it with mode 0600 to PATH, $SLACK_TOKEN_FILE,
 or ~/.config/slack-cli/token. Refuses to replace a symlink, which another tool
-manages. Get a token by creating a Slack app from one of the example manifests
-(manifests/user.json or manifests/bot.json in the slack-cli repository).
+manages. Get a token by creating a Slack app from an example manifest:
+`slack manifest user` or `slack manifest bot`.
 
 Example:
   slack login < token.txt""",
 )(cmd_login)
+
+command(
+    "manifest",
+    "print an example Slack app manifest for a user or bot token",
+    """\
+Usage: slack manifest <user|bot>
+
+Prints a Slack app manifest with the scopes the CLI uses. Paste it into
+https://api.slack.com/apps -> Create New App -> From a manifest, install the
+app, and pass the token it shows to `slack login`. `user` issues a user token
+(xoxp-) that acts as you; `bot` issues a bot token (xoxb-) that posts as the
+bot and turns on Socket Mode.
+
+Example:
+  slack manifest user | pbcopy""",
+)(cmd_manifest)
 
 command(
     "whoami",
@@ -4618,7 +4651,3 @@ def main():
     except KeyboardInterrupt:
         print("slack: interrupted", file=sys.stderr)
         return 130
-
-
-if __name__ == "__main__":
-    sys.exit(main())

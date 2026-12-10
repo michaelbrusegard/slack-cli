@@ -1,5 +1,4 @@
 import contextlib
-import importlib.util
 import io
 import os
 import pathlib
@@ -8,10 +7,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from slack_cli import cli as slack
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("slack", ROOT / "slack.py")
-slack = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(slack)
 
 
 def token_file(directory, token):

@@ -25,9 +25,30 @@
       treefmt = forAllSystems (pkgs: treefmt-nix.lib.evalModule pkgs ./treefmt.nix);
     in
     {
-      packages = forAllSystems (pkgs: {
-        default = pkgs.callPackage ./package.nix { };
-      });
+      packages = forAllSystems (
+        pkgs:
+        let
+          default = pkgs.callPackage ./package.nix { };
+        in
+        {
+          inherit default;
+          # The release assets: the wheel, and the same files as one executable
+          # zipapp that needs only python3.
+          dist =
+            pkgs.runCommand "slack-cli-dist-${default.version}" { nativeBuildInputs = [ pkgs.python3 ]; }
+              ''
+                mkdir -p $out app
+                cp ${default.dist}/*.whl $out/
+                python3 -m zipfile -e $out/*.whl app
+                printf 'import sys\n\nfrom slack_cli.cli import main\n\nsys.exit(main())\n' > app/__main__.py
+                python3 -m zipapp app -p '/usr/bin/env python3' -c -o $out/slack.pyz
+                for python in python3 ${pkgs.python311}/bin/python3; do
+                  test "$(HOME=$TMPDIR $python $out/slack.pyz --version)" = "slack-cli ${default.version}"
+                  HOME=$TMPDIR $python $out/slack.pyz manifest bot >/dev/null
+                done
+              '';
+        }
+      );
 
       formatter = forAllSystems (pkgs: treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper);
 
@@ -39,24 +60,8 @@
         {
           package = self.packages.${system}.default;
           formatting = treefmt.${system}.config.build.check self;
-          tests =
-            pkgs.runCommand "slack-cli-tests"
-              {
-                src = pkgs.lib.fileset.toSource {
-                  root = ./.;
-                  fileset = pkgs.lib.fileset.unions [
-                    ./slack.py
-                    ./skills
-                    ./tests
-                  ];
-                };
-                nativeBuildInputs = [ pkgs.python311 ];
-              }
-              ''
-                cd $src
-                HOME=$TMPDIR python3 -I -B -m unittest discover -s tests -v
-                touch $out
-              '';
+          inherit (self.packages.${system}) dist;
+          python311 = self.packages.${system}.default.override { python3Packages = pkgs.python311Packages; };
         }
       );
 
@@ -66,6 +71,9 @@
             pkgs.python311
             treefmt.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
           ];
+          shellHook = ''
+            export PYTHONPATH="$PWD/src"
+          '';
         };
       });
     };

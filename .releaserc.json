@@ -1,25 +1,37 @@
 {
-  "branches": ["main"],
+  "branches": [
+    "main"
+  ],
   "plugins": [
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "sed -i 's/^VERSION = \".*\"$/VERSION = \"${nextRelease.version}\"/' slack.py && sed -i 's/^  version = \".*\";$/  version = \"${nextRelease.version}\";/' package.nix && grep -qx 'VERSION = \"${nextRelease.version}\"' slack.py && grep -qx '  version = \"${nextRelease.version}\";' package.nix"
+        "prepareCmd": "sed -i 's/^version = \".*\"$/version = \"${nextRelease.version}\"/' pyproject.toml && grep -qx 'version = \"${nextRelease.version}\"' pyproject.toml && nix build .#dist -o result-dist && mkdir -p dist && cp result-dist/* dist/"
       }
     ],
     [
       "@semantic-release/git",
       {
-        "assets": ["slack.py", "package.nix"],
+        "assets": [
+          "pyproject.toml"
+        ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
     ],
     [
       "@semantic-release/github",
       {
-        "assets": [{ "path": "slack.py", "label": "slack.py (runs with python3 -I, 3.11+)" }]
+        "assets": [
+          {
+            "path": "dist/slack.pyz",
+            "label": "slack.pyz (one executable file, needs Python 3.11+)"
+          },
+          {
+            "path": "dist/*.whl"
+          }
+        ]
       }
     ]
   ]

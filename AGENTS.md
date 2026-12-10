@@ -1,14 +1,17 @@
 # AGENTS.md
 
-`slack` is a Slack Web API CLI used by people and coding agents. It is one
-file, `slack.py`, on the Python 3.11+ standard library, packaged as a Nix
-flake. Users see it through `slack help`, the README, and the example app
-manifests in `manifests/`.
+`slack` is a Slack Web API CLI used by people and coding agents: the Python
+package `slack_cli` in `src/`, on the Python 3.11+ standard library. Users see
+it through `slack help`, the README, and the example app manifests that
+`slack manifest` prints. It installs with uv or pipx, as the `slack.pyz`
+zipapp attached to each release, or as a Nix package.
 
 ## Constraints
 
-- Keep the CLI in `slack.py` with no third-party imports, runnable as
-  `python3 -I slack.py` without Nix. Tests live in `tests/`.
+- No runtime dependencies: the zipapp and `uv tool install` rely on Python
+  alone. The CLI lives in `src/slack_cli/cli.py`, the manifests in
+  `src/slack_cli/manifests/`, read through `importlib.resources` so they work
+  from a wheel and a zipapp. Tests live in `tests/`.
 - Write help text and messages for any user. Rules about when an agent may
   write to Slack, how it signs messages, or who it acts for belong in that
   agent's own instructions; the CLI enforces only what is true for every user,
@@ -36,9 +39,12 @@ done when every method the command calls is accounted for.
 ## Checks
 
 ```sh
-nix flake check   # package with smoke tests, unit tests on Python 3.11, formatting, ruff, actionlint
+nix flake check   # package and unit tests on current Python and 3.11, the release assets, formatting, ruff, actionlint
 nix fmt           # fix formatting
 ```
+
+In `nix develop`, `python3 -m slack_cli` runs the checkout and
+`python3 -m unittest discover -s tests` runs the tests.
 
 `nix flake check` must pass before work is done. Reading from Slack with a real
 token is the only way to see a change against the live API; use read commands
@@ -48,9 +54,10 @@ and `--dry-run` for writes unless a human asked for the write.
 
 Pushing to `main` releases. `.github/workflows/release.yaml` runs CI, then
 semantic-release reads the Conventional Commits since the last tag, sets
-`VERSION` in `slack.py` and `version` in `package.nix`, commits that as
-`chore(release): X.Y.Z`, tags `vX.Y.Z`, and publishes a GitHub release with
-`slack.py` attached. Leave both version fields to the release.
+`version` in `pyproject.toml`, builds `.#dist` (the wheel and `slack.pyz`),
+commits the version as `chore(release): X.Y.Z`, tags `vX.Y.Z`, and publishes a
+GitHub release with those assets. The CLI and `package.nix` read the version
+from the package metadata; leave it to the release.
 
 Push only when asked.
 
