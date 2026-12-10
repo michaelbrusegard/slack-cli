@@ -20,6 +20,10 @@ manifests in `manifests/`.
   `$SLACK_TOKEN`, `$SLACK_TOKEN_FILE`, `~/.config/slack-cli/token`), so the CLI
   works the same for every user and secret manager.
 - Python has no comments; a docstring states a reason the code cannot show.
+- `skills/slack/SKILL.md` is the agent skill that ships with the CLI. Update it
+  when a command or flag it names changes; a unit test fails when it names one
+  that does not exist. Like the help text, it leaves write policy to the
+  agent's own instructions.
 
 ## User and bot tokens
 

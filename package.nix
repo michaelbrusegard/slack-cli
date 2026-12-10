@@ -14,6 +14,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     fileset = lib.fileset.unions [
       ./slack.py
       ./manifests
+      ./skills
     ];
   };
 
@@ -26,6 +27,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preInstall
     install -Dm644 slack.py $out/libexec/slack-cli/slack.py
     install -Dm644 -t $out/share/slack-cli/manifests manifests/*.json
+    install -Dm644 -t $out/share/slack-cli/skills/slack skills/slack/SKILL.md
     makeWrapper ${python3.interpreter} $out/bin/slack \
       --add-flags "-I $out/libexec/slack-cli/slack.py" \
       --set SLACK_CLI_MANIFESTS $out/share/slack-cli/manifests \

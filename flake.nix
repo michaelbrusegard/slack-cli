@@ -46,6 +46,7 @@
                   root = ./.;
                   fileset = pkgs.lib.fileset.unions [
                     ./slack.py
+                    ./skills
                     ./tests
                   ];
                 };

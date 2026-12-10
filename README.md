@@ -72,6 +72,18 @@ home.packages = [
 ];
 ```
 
+## Agent skill
+
+[`skills/slack/SKILL.md`](skills/slack/SKILL.md) teaches a coding agent to use
+the CLI: which commands to reach for, how to read threads, files and canvases,
+and how to write Slack mrkdwn with a dry run first. Copy or link the
+`skills/slack` folder into your agent's skills folder, such as
+`~/.claude/skills/slack` for Claude Code or `~/.agents/skills/slack` for Codex,
+Pi and OpenCode. The Nix package ships it at `share/slack-cli/skills/slack`.
+
+The skill leaves policy to you. Say in your agent's own instructions when it
+may send, react or mark messages read, and how it should sign what it posts.
+
 ## User or bot token
 
 Create a Slack app from one of the manifests in [`manifests/`](manifests):

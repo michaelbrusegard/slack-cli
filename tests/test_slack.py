@@ -3,6 +3,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -210,3 +211,26 @@ class PermalinkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkillTests(unittest.TestCase):
+    def test_skill_names_real_commands_and_flags(self):
+        text = (ROOT / "skills" / "slack" / "SKILL.md").read_text(encoding="utf-8")
+        global_flags = {"--json", "--refresh", "--long", "--token-file", "--help"}
+        options = {
+            name: set(slack.build_parser(name)._option_string_actions)
+            for name in slack.COMMANDS
+        }
+        mentioned = re.findall(r"\bslack ([a-z][a-z-]*)([^`\n]*)", text)
+        self.assertTrue(mentioned)
+        for name, rest in mentioned:
+            if name == "help":
+                continue
+            self.assertIn(name, slack.COMMANDS, f"slack {name}")
+            for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", rest):
+                self.assertIn(
+                    flag, options[name] | global_flags, f"slack {name} {flag}"
+                )
+        every_flag = global_flags.union(*options.values())
+        for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", text):
+            self.assertIn(flag, every_flag, flag)
