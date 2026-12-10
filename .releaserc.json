@@ -30,6 +30,9 @@
           },
           {
             "path": "dist/*.whl"
+          },
+          {
+            "path": "dist/*.tar.gz"
           }
         ]
       }

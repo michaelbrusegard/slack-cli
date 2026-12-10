@@ -35,7 +35,7 @@ from typing import ClassVar
 
 def package_version():
     try:
-        return importlib.metadata.version("slack-cli")
+        return importlib.metadata.version("slack-agent-cli")
     except importlib.metadata.PackageNotFoundError:
         return "0+unknown"
 

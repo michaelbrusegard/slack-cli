@@ -21,6 +21,8 @@ jobs:
     name: Release
     needs: ci
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     permissions:
       contents: write
       issues: write
@@ -31,7 +33,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+        with:
+          use-flakehub: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '26'
@@ -44,3 +50,32 @@ jobs:
           -p @semantic-release/exec@7.1.0
           -p @semantic-release/git@11.0.1
           semantic-release
+      - name: Find the release tag
+        id: tag
+        run: echo "tag=$(git tag --points-at HEAD 'v*')" >> "$GITHUB_OUTPUT"
+
+  pypi:
+    name: Publish to PyPI
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/slack-agent-cli/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: >-
+          gh release download "$TAG"
+          --repo "$GITHUB_REPOSITORY"
+          --dir dist
+          --pattern '*.whl'
+          --pattern '*.tar.gz'
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true

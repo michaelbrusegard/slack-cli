@@ -3,8 +3,8 @@
 `slack` is a Slack Web API CLI used by people and coding agents: the Python
 package `slack_cli` in `src/`, on the Python 3.11+ standard library. Users see
 it through `slack help`, the README, and the example app manifests that
-`slack manifest` prints. It installs with uv or pipx, as the `slack.pyz`
-zipapp attached to each release, or as a Nix package.
+`slack manifest` prints. It installs from PyPI as `slack-agent-cli`, as the
+`slack.pyz` zipapp attached to each release, or as a Nix package.
 
 ## Constraints
 
@@ -56,7 +56,9 @@ Pushing to `main` releases. `.github/workflows/release.yaml` runs CI, then
 semantic-release reads the Conventional Commits since the last tag, sets
 `version` in `pyproject.toml`, builds `.#dist` (the wheel and `slack.pyz`),
 commits the version as `chore(release): X.Y.Z`, tags `vX.Y.Z`, and publishes a
-GitHub release with those assets. The CLI and `package.nix` read the version
+GitHub release with those assets. A second job uploads the wheel and source
+archive to PyPI as `slack-agent-cli` through PyPI trusted publishing; running
+the Release workflow by hand retries that upload for the latest tag. The CLI and `package.nix` read the version
 from the package metadata; leave it to the release.
 
 Push only when asked.

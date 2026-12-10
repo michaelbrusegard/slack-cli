@@ -32,13 +32,17 @@
         in
         {
           inherit default;
-          # The release assets: the wheel, and the same files as one executable
-          # zipapp that needs only python3.
+          # The release assets: the wheel and source archive for PyPI, and the
+          # wheel's files as one executable zipapp that needs only python3.
           dist =
-            pkgs.runCommand "slack-cli-dist-${default.version}" { nativeBuildInputs = [ pkgs.python3 ]; }
+            pkgs.runCommand "slack-cli-dist-${default.version}"
+              { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.flit-core ])) ]; }
               ''
-                mkdir -p $out app
+                mkdir -p $out app sdist
                 cp ${default.dist}/*.whl $out/
+                (cd ${default.src} && python3 -c 'import sys; from flit_core import buildapi; buildapi.build_sdist(sys.argv[1])' $out)
+                tar -xzf $out/*.tar.gz -C sdist
+                (cd sdist/* && python3 -c 'import sys; from flit_core import buildapi; buildapi.build_wheel(sys.argv[1])' $TMPDIR)
                 python3 -m zipfile -e $out/*.whl app
                 printf 'import sys\n\nfrom slack_cli.cli import main\n\nsys.exit(main())\n' > app/__main__.py
                 python3 -m zipapp app -p '/usr/bin/env python3' -c -o $out/slack.pyz

@@ -3,7 +3,7 @@ requires = ["flit_core>=3.12,<4"]
 build-backend = "flit_core.buildapi"
 
 [project]
-name = "slack-cli"
+name = "slack-agent-cli"
 version = "2.2.0"
 description = "Slack Web API CLI for people and coding agents"
 readme = "README.md"

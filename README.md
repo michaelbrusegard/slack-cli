@@ -22,7 +22,7 @@ Add `--json` to any read command for structured output.
 1. Install it. See [Install](#install) for every option; the shortest are:
 
    ```sh
-   uv tool install git+https://github.com/michaelbrusegard/slack-cli
+   uv tool install slack-agent-cli
    nix profile install github:michaelbrusegard/slack-cli
    ```
 
@@ -50,11 +50,13 @@ manifest that it lacks.
 
 ## Install
 
-The `slack` command needs Python 3.11 or newer.
+The `slack` command needs Python 3.11 or newer. On PyPI the package is
+`slack-agent-cli`, because `slack-cli` belongs to another project.
 
-- **uv or pipx**: `uv tool install git+https://github.com/michaelbrusegard/slack-cli`
-  or `pipx install git+https://github.com/michaelbrusegard/slack-cli`. Upgrade
-  with `uv tool upgrade slack-cli` or `pipx upgrade slack-cli`.
+- **uv or pipx**: `uv tool install slack-agent-cli` or
+  `pipx install slack-agent-cli`, and `uv tool upgrade slack-agent-cli` or
+  `pipx upgrade slack-agent-cli` later. To try it without installing:
+  `uvx --from slack-agent-cli slack help`.
 - **One file**: every
   [release](https://github.com/michaelbrusegard/slack-cli/releases/latest) has
   `slack.pyz`, the whole CLI as one executable file:
@@ -67,6 +69,11 @@ The `slack` command needs Python 3.11 or newer.
 - **Nix**: `nix run github:michaelbrusegard/slack-cli -- help` to try it,
   `nix profile install github:michaelbrusegard/slack-cli` to install it, or
   the flake input below.
+
+Slack's own developer CLI and the Slack desktop app on Linux also install a
+command named `slack`. If you have either, the first one on your `PATH` wins;
+install this one to a directory earlier on `PATH`, or invoke it with
+`python3 -m slack_cli`.
 
 ### Nix flake
 
@@ -94,7 +101,7 @@ home.packages = [
 
 ## Agent skill
 
-[`skills/slack/SKILL.md`](skills/slack/SKILL.md) teaches a coding agent to use
+[`skills/slack/SKILL.md`](https://github.com/michaelbrusegard/slack-cli/blob/main/skills/slack/SKILL.md) teaches a coding agent to use
 the CLI: which commands to reach for, how to read threads, files and canvases,
 and how to write Slack mrkdwn with a dry run first. Copy or link the
 `skills/slack` folder into your agent's skills folder, such as
@@ -152,8 +159,8 @@ nix fmt
 ```
 
 Releases are automatic: every push to `main` that carries a `feat` or `fix`
-commit publishes a new version. See [AGENTS.md](AGENTS.md).
+commit publishes a new version to GitHub and PyPI. See [AGENTS.md](https://github.com/michaelbrusegard/slack-cli/blob/main/AGENTS.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/michaelbrusegard/slack-cli/blob/main/LICENSE)
