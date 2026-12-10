@@ -65,7 +65,8 @@ Create a Slack app from one of the manifests in [`manifests/`](manifests):
   Socket Mode. The CLI posts as the bot and sees the conversations the bot is
   in.
 
-These commands need a user token and say so when given a bot token:
+These commands need a user token. With a bot token, `slack help` leaves them
+out, and running one says why:
 
 | Command        | Reason                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------- |

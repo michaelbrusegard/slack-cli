@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import os
 import pathlib
 import tempfile
@@ -83,6 +85,38 @@ class BotTokenTests(unittest.TestCase):
     def test_help_marks_user_only_commands(self):
         for name in slack.USER_ONLY:
             self.assertIn("(user token)", slack.COMMANDS[name]["summary"])
+
+    def listed(self, *argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            slack.run(["help", *argv])
+        return {
+            line.split()[0]
+            for line in buf.getvalue().splitlines()
+            if line.startswith("  ") and line.strip()
+        }
+
+    def test_help_hides_user_only_commands_for_bot_tokens(self):
+        with tempfile.TemporaryDirectory() as d:
+            listed = self.listed("--token-file", token_file(d, "xoxb-1-2"))
+        self.assertTrue(listed.isdisjoint(slack.USER_ONLY))
+        self.assertIn("history", listed)
+
+    def test_help_lists_everything_otherwise(self):
+        with tempfile.TemporaryDirectory() as d:
+            for args in (
+                ("--token-file", token_file(d, "xoxp-1-2")),
+                ("--token-file", os.path.join(d, "missing")),
+            ):
+                with self.subTest(args=args):
+                    self.assertTrue(set(slack.USER_ONLY) <= self.listed(*args))
+
+    def test_command_help_still_explains_hidden_commands(self):
+        with tempfile.TemporaryDirectory() as d:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                slack.run(["help", "search", "--token-file", token_file(d, "xoxb-1")])
+        self.assertIn("(user token)", buf.getvalue())
 
 
 class ConvTypesTests(unittest.TestCase):

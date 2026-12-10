@@ -3846,12 +3846,15 @@ unread thread replies (Threads view), saved items / Later, huddles, and activity
 """
 
 
-def main_help():
+def main_help(kind=None):
+    hide = set(USER_ONLY) if kind == "bot" else set()
     groups = []
     for title, names in GROUPS:
         groups.append(title + ":")
         for n in names:
             key = n.split()[0]
+            if key in hide:
+                continue
             summary = COMMANDS[key]["summary"] if key in COMMANDS else ""
             if key in ("canvas", "list"):
                 summary = {
@@ -3862,7 +3865,20 @@ def main_help():
                 }[n]
             groups.append(f"  {n:<28} {summary}")
         groups.append("")
+    if hide:
+        groups.append(
+            f"Hidden because the token is a bot token: {', '.join(USER_ONLY)} "
+            "(they need a user token)"
+        )
     return MAIN_HELP.format(groups="\n".join(groups).rstrip(), global_help=GLOBAL_HELP)
+
+
+def local_token_kind(token_file):
+    """The token's kind from its prefix, without calling Slack; None if unreadable."""
+    try:
+        return Client(token_file).kind()
+    except SlackError:
+        return None
 
 
 def command_help(name):
@@ -4471,7 +4487,11 @@ def run(argv):
         topic = args[1] if len(args) > 1 else None
         if topic and topic not in COMMANDS:
             raise UsageError(f"unknown command: {topic}")
-        sys.stdout.write(command_help(topic) if topic else main_help())
+        sys.stdout.write(
+            command_help(topic)
+            if topic
+            else main_help(local_token_kind(flags["token_file"]))
+        )
         return 0
     if args[0] in ("--version", "version"):
         out(f"slack-cli {VERSION}")
