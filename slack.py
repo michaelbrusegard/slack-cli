@@ -344,19 +344,19 @@ class Client:
             raise SlackError(f"{label} failed: HTTP {status}")
 
 
-def format_api_error(method, payload, client=None):
+def format_api_error(method, payload, client):
     err = payload.get("error") or "unknown_error"
-    kind = client.kind() if client and client._token else "user or bot"
+    kind = client.kind()
     if err == "missing_scope":
         needed = payload.get("needed") or "an additional scope"
         return (
             f"{method}: missing_scope: the token lacks '{needed}'. Add it to the Slack "
             f"app's {kind} token scopes and reinstall the app"
         )
-    where = client.token_file if client else "the token file"
     hints = {
-        "invalid_auth": f"token rejected; check {where}",
-        "token_revoked": f"token revoked; reinstall the Slack app and update {where}",
+        "invalid_auth": f"token rejected; check {client.token_file}",
+        "token_revoked": "token revoked; reinstall the Slack app and update "
+        + client.token_file,
         "not_authed": "no token sent",
         "not_allowed_token_type": f"{method} does not accept a {kind} token",
         "channel_not_found": "unknown conversation or no access (try: slack channels --refresh)",
@@ -520,6 +520,12 @@ CONV_TYPE_SCOPES = {
     "mpim": "mpim:read",
     "im": "im:read",
 }
+CONV_TYPE_ALIASES = {
+    "public": "public_channel",
+    "private": "private_channel",
+    "dm": "im",
+    "group": "mpim",
+}
 
 
 class Ctx:
@@ -568,16 +574,19 @@ class Ctx:
         return self.team().get("user_id")
 
     def conv_types(self, wanted=None):
-        """Conversation types to list, without those the token cannot read.
+        """Slack conversation types for a --types value such as "public,dm".
 
-        Asking conversations.list for a type the token lacks the scope for
-        fails the whole call, and bot apps often skip mpim:read.
+        Without --types, drop the types the token has no read scope for:
+        asking for one fails the whole call, and bot apps often skip mpim:read.
         """
-        types = [t.strip() for t in (wanted or ",".join(CONV_TYPE_SCOPES)).split(",")]
+        if wanted:
+            return ",".join(
+                CONV_TYPE_ALIASES.get(t.strip(), t.strip()) for t in wanted.split(",")
+            )
         scopes = self.team().get("scopes")
-        if wanted or not scopes:
-            return ",".join(types)
-        return ",".join(t for t in types if CONV_TYPE_SCOPES.get(t) in scopes)
+        return ",".join(
+            t for t in CONV_TYPE_SCOPES if not scopes or CONV_TYPE_SCOPES[t] in scopes
+        )
 
     def users(self, force=False):
         with self._lock:
@@ -1595,38 +1604,19 @@ def user_row(u, team_id):
 
 
 def cmd_users(ctx, a):
-    users = [u for u in ctx.users().values() if u and not u.get("is_bot_id")]
-    if not a.all:
-        users = [u for u in users if not u["deleted"]]
+    def people(force=False):
+        found = [u for u in ctx.users(force).values() if u and not u.get("is_bot_id")]
+        return found if a.all else [u for u in found if not u["deleted"]]
+
+    def keys(u):
+        return [u["name"], u["display_name"], u["real_name"], u["email"], u["title"]]
+
+    users = people()
     if a.query:
-        ranked = fuzzy_rank(
-            " ".join(a.query),
-            users,
-            lambda u: [
-                u["name"],
-                u["display_name"],
-                u["real_name"],
-                u["email"],
-                u["title"],
-            ],
-        )
+        query = " ".join(a.query)
+        ranked = fuzzy_rank(query, users, keys)
         if not ranked and not ctx._users_refreshed:
-            users = [
-                u
-                for u in ctx.users(force=True).values()
-                if u and not u.get("is_bot_id")
-            ]
-            ranked = fuzzy_rank(
-                " ".join(a.query),
-                users,
-                lambda u: [
-                    u["name"],
-                    u["display_name"],
-                    u["real_name"],
-                    u["email"],
-                    u["title"],
-                ],
-            )
+            ranked = fuzzy_rank(query, people(force=True), keys)
         users = [u for _, u in ranked]
     else:
         users.sort(key=lambda u: (u["is_bot"], norm(u["name"])))
@@ -1746,16 +1736,7 @@ def cmd_channels(ctx, a):
 
 
 def cmd_conversations(ctx, a):
-    types = a.types and ",".join(
-        {
-            "public": "public_channel",
-            "private": "private_channel",
-            "dm": "im",
-            "group": "mpim",
-        }.get(t.strip(), t.strip())
-        for t in a.types.split(",")
-    )
-    types = ctx.conv_types(types)
+    types = ctx.conv_types(a.types)
     items = list(
         ctx.client.paginate(
             "users.conversations",
@@ -2277,18 +2258,7 @@ def cmd_thread(ctx, a):
 
 def cmd_unreads(ctx, a):
     t0 = time.time()
-    types = None
-    if a.types:
-        types = ",".join(
-            {
-                "public": "public_channel",
-                "private": "private_channel",
-                "dm": "im",
-                "group": "mpim",
-            }.get(t.strip(), t.strip())
-            for t in a.types.split(",")
-        )
-    types = ctx.conv_types(types)
+    types = ctx.conv_types(a.types)
     if a.channel:
         wanted = [ctx.resolve_conv(c) for c in a.channel]
         convs = [{"id": c} for c in wanted]
@@ -3746,7 +3716,7 @@ def cmd_api(ctx, a):
     r = ctx.client.call(a.method, params, json_body=json_body, allow_error=True)
     emit_json(r)
     if not r.get("ok"):
-        raise SlackError(format_api_error(a.method, r))
+        raise SlackError(format_api_error(a.method, r, ctx.client))
 
 
 GLOBAL_HELP = """\
