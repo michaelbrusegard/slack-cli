@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from slack_cli import cli as slack
+from slack_cli import cli, client, context, core, registry
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -21,43 +21,43 @@ def token_file(directory, token):
 
 class TokenTests(unittest.TestCase):
     def test_kind_from_prefix(self):
-        self.assertEqual(slack.token_kind("xoxp-1-2"), "user")
-        self.assertEqual(slack.token_kind("xoxb-1-2"), "bot")
-        self.assertEqual(slack.token_kind("xoxe.xoxp-1-2"), "user")
-        self.assertEqual(slack.token_kind("xoxe.xoxb-1-2"), "bot")
-        self.assertEqual(slack.token_kind("xapp-1-2"), "unknown")
+        self.assertEqual(client.token_kind("xoxp-1-2"), "user")
+        self.assertEqual(client.token_kind("xoxb-1-2"), "bot")
+        self.assertEqual(client.token_kind("xoxe.xoxp-1-2"), "user")
+        self.assertEqual(client.token_kind("xoxe.xoxb-1-2"), "bot")
+        self.assertEqual(client.token_kind("xapp-1-2"), "unknown")
 
     def test_source_precedence(self):
         env = {"SLACK_TOKEN": "xoxp-env", "SLACK_TOKEN_FILE": "/env/token"}
         with mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(slack.Client("/flag/token").token_source, "/flag/token")
-            self.assertEqual(slack.Client().token_source, "$SLACK_TOKEN")
-            self.assertEqual(slack.Client().token(), "xoxp-env")
+            self.assertEqual(client.Client("/flag/token").token_source, "/flag/token")
+            self.assertEqual(client.Client().token_source, "$SLACK_TOKEN")
+            self.assertEqual(client.Client().token(), "xoxp-env")
         with mock.patch.dict(
             os.environ, {"SLACK_TOKEN_FILE": "/env/token"}, clear=True
         ):
-            self.assertEqual(slack.Client().token_source, "/env/token")
+            self.assertEqual(client.Client().token_source, "/env/token")
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(slack.Client().token_source, slack.DEFAULT_TOKEN_FILE)
+            self.assertEqual(client.Client().token_source, core.DEFAULT_TOKEN_FILE)
 
     def test_default_is_not_tool_specific(self):
-        self.assertTrue(slack.DEFAULT_TOKEN_FILE.endswith("slack-cli/token"))
+        self.assertTrue(core.DEFAULT_TOKEN_FILE.endswith("slack-cli/token"))
 
     def test_missing_file_names_the_fix(self):
-        client = slack.Client("/nonexistent/token")
-        with self.assertRaisesRegex(slack.SlackError, "slack login"):
-            client.token()
+        c = client.Client("/nonexistent/token")
+        with self.assertRaisesRegex(core.SlackError, "slack login"):
+            c.token()
 
     def test_rejects_non_token(self):
         with tempfile.TemporaryDirectory() as d:
-            client = slack.Client(token_file(d, "hunter2"))
-            with self.assertRaisesRegex(slack.SlackError, "does not contain"):
-                client.token()
+            c = client.Client(token_file(d, "hunter2"))
+            with self.assertRaisesRegex(core.SlackError, "does not contain"):
+                c.token()
 
 
 class PreprocessTests(unittest.TestCase):
     def test_global_flags_anywhere(self):
-        flags, rest = slack.preprocess(
+        flags, rest = cli.preprocess(
             ["history", "--json", "#c", "--token-file", "/t", "--long"]
         )
         self.assertEqual(rest, ["history", "#c"])
@@ -66,15 +66,15 @@ class PreprocessTests(unittest.TestCase):
         self.assertEqual(flags["token_file"], "/t")
 
     def test_token_file_equals_form(self):
-        flags, _ = slack.preprocess(["whoami", "--token-file=/t"])
+        flags, _ = cli.preprocess(["whoami", "--token-file=/t"])
         self.assertEqual(flags["token_file"], "/t")
 
     def test_token_file_needs_a_path(self):
-        with self.assertRaises(slack.UsageError):
-            slack.preprocess(["whoami", "--token-file"])
+        with self.assertRaises(core.UsageError):
+            cli.preprocess(["whoami", "--token-file"])
 
     def test_stops_at_double_dash(self):
-        flags, rest = slack.preprocess(["api", "m", "--", "--json"])
+        flags, rest = cli.preprocess(["api", "m", "--", "--json"])
         self.assertFalse(flags["json"])
         self.assertEqual(rest, ["api", "m", "--", "--json"])
 
@@ -86,18 +86,18 @@ class BotTokenTests(unittest.TestCase):
             for argv in (["search", "x"], ["search-files", "x"], ["unreads"]):
                 with (
                     self.subTest(argv=argv),
-                    self.assertRaisesRegex(slack.SlackError, "needs a user token"),
+                    self.assertRaisesRegex(core.SlackError, "needs a user token"),
                 ):
-                    slack.run(["--token-file", path, *argv])
+                    cli.run(["--token-file", path, *argv])
 
     def test_help_marks_user_only_commands(self):
-        for name in slack.USER_ONLY:
-            self.assertIn("(user token)", slack.COMMANDS[name]["summary"])
+        for name in registry.USER_ONLY:
+            self.assertIn("(user token)", registry.COMMANDS[name]["summary"])
 
     def listed(self, *argv):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            slack.run(["help", *argv])
+            cli.run(["help", *argv])
         return {
             line.split()[0]
             for line in buf.getvalue().splitlines()
@@ -107,7 +107,7 @@ class BotTokenTests(unittest.TestCase):
     def test_help_hides_user_only_commands_for_bot_tokens(self):
         with tempfile.TemporaryDirectory() as d:
             listed = self.listed("--token-file", token_file(d, "xoxb-1-2"))
-        self.assertTrue(listed.isdisjoint(slack.USER_ONLY))
+        self.assertTrue(listed.isdisjoint(registry.USER_ONLY))
         self.assertIn("history", listed)
 
     def test_help_lists_everything_otherwise(self):
@@ -117,13 +117,13 @@ class BotTokenTests(unittest.TestCase):
                 ("--token-file", os.path.join(d, "missing")),
             ):
                 with self.subTest(args=args):
-                    self.assertTrue(set(slack.USER_ONLY) <= self.listed(*args))
+                    self.assertTrue(set(registry.USER_ONLY) <= self.listed(*args))
 
     def test_command_help_still_explains_hidden_commands(self):
         with tempfile.TemporaryDirectory() as d:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                slack.run(["help", "search", "--token-file", token_file(d, "xoxb-1")])
+                cli.run(["help", "search", "--token-file", token_file(d, "xoxb-1")])
         self.assertIn("(user token)", buf.getvalue())
 
 
@@ -131,12 +131,12 @@ class LoginTests(unittest.TestCase):
     def login(self, target, stdin="xoxb-1-2\n"):
         auth = {"ok": True, "user": "bot", "team": "Team"}
         with (
-            mock.patch.object(slack.Client, "call", return_value=auth),
+            mock.patch.object(client.Client, "call", return_value=auth),
             mock.patch("sys.stdin", io.StringIO(stdin)),
             contextlib.redirect_stdout(io.StringIO()) as buf,
             mock.patch.dict(os.environ, {}, clear=True),
         ):
-            slack.run(["login", "--token-file", target])
+            cli.run(["login", "--token-file", target])
         return buf.getvalue()
 
     def test_saves_a_checked_token_privately(self):
@@ -153,20 +153,20 @@ class LoginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "managed")
             os.symlink(token_file(d, "xoxp-managed"), target)
-            with self.assertRaisesRegex(slack.SlackError, "symlink"):
+            with self.assertRaisesRegex(core.SlackError, "symlink"):
                 self.login(target)
 
     def test_rejects_input_that_is_not_a_token(self):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "token")
-            with self.assertRaisesRegex(slack.SlackError, "not contain a Slack token"):
+            with self.assertRaisesRegex(core.SlackError, "not contain a Slack token"):
                 self.login(target, stdin="hunter2\n")
             self.assertFalse(os.path.exists(target))
 
 
 class ConvTypesTests(unittest.TestCase):
     def ctx(self, scopes):
-        ctx = slack.Ctx(token_file="/unused")
+        ctx = context.Ctx(token_file="/unused")
         ctx._team = {"scopes": scopes}
         return ctx
 
@@ -185,12 +185,12 @@ class ConvTypesTests(unittest.TestCase):
 
 class ApiErrorTests(unittest.TestCase):
     def test_missing_scope_names_token_kind(self):
-        client = slack.Client("/unused")
-        client._token = "xoxb-1-2"
-        msg = slack.format_api_error(
+        c = client.Client("/unused")
+        c._token = "xoxb-1-2"
+        msg = client.format_api_error(
             "chat.postMessage",
             {"ok": False, "error": "missing_scope", "needed": "chat:write"},
-            client,
+            c,
         )
         self.assertIn("'chat:write'", msg)
         self.assertIn("bot token scopes", msg)
@@ -199,7 +199,7 @@ class ApiErrorTests(unittest.TestCase):
 class PermalinkTests(unittest.TestCase):
     def test_reply_link(self):
         self.assertEqual(
-            slack.parse_permalink(
+            context.parse_permalink(
                 "https://x.slack.com/archives/C0123456789/p1700000000000200"
                 "?thread_ts=1700000000.000100&cid=C0123456789"
             ),
@@ -216,15 +216,15 @@ class SkillTests(unittest.TestCase):
         text = (ROOT / "skills" / "slack" / "SKILL.md").read_text(encoding="utf-8")
         global_flags = {"--json", "--refresh", "--long", "--token-file", "--help"}
         options = {
-            name: set(slack.build_parser(name)._option_string_actions)
-            for name in slack.COMMANDS
+            name: set(cli.build_parser(name)._option_string_actions)
+            for name in registry.COMMANDS
         }
         mentioned = re.findall(r"\bslack ([a-z][a-z-]*)([^`\n]*)", text)
         self.assertTrue(mentioned)
         for name, rest in mentioned:
             if name == "help":
                 continue
-            self.assertIn(name, slack.COMMANDS, f"slack {name}")
+            self.assertIn(name, registry.COMMANDS, f"slack {name}")
             for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", rest):
                 self.assertIn(
                     flag, options[name] | global_flags, f"slack {name} {flag}"

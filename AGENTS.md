@@ -6,12 +6,27 @@ it through `slack help`, the README, and the example app manifests that
 `slack manifest` prints. It installs from PyPI as `slack-agent-cli`, as the
 `slack.pyz` zipapp attached to each release, or as a Nix package.
 
+## Layout
+
+Modules in `src/slack_cli/` import only from the ones listed before them:
+
+- `core.py`: constants, `SlackError`, `UsageError`, output helpers.
+- `client.py`: token sources, `Client` (HTTP, retries, dry-run), API errors.
+- `context.py`: `Ctx`, the cache, name resolution, time and permalink parsing,
+  shared write and file helpers.
+- `render.py`: turns messages into text and JSON.
+- `registry.py`: the command table, `command()`, `USER_ONLY`.
+- `commands/`: one module per group of commands.
+- `cli.py`: help text, flag parsing, `run` and `main`.
+
+The manifests live in `src/slack_cli/manifests/` and are read through
+`importlib.resources`, so they work from a wheel and a zipapp. Tests live in
+`tests/`.
+
 ## Constraints
 
 - No runtime dependencies: the zipapp and `uv tool install` rely on Python
-  alone. The CLI lives in `src/slack_cli/cli.py`, the manifests in
-  `src/slack_cli/manifests/`, read through `importlib.resources` so they work
-  from a wheel and a zipapp. Tests live in `tests/`.
+  alone.
 - Write help text and messages for any user. Rules about when an agent may
   write to Slack, how it signs messages, or who it acts for belong in that
   agent's own instructions; the CLI enforces only what is true for every user,
