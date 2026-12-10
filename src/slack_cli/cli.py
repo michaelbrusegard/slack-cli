@@ -4188,12 +4188,12 @@ turns that off); timestamp is keyword search, newest first.
 channels. --legacy forces search.messages, whose --page paginates.
 Operators: in:#channel  in:@user  from:@user  to:@user  before:YYYY-MM-DD  after:YYYY-MM-DD
            on:YYYY-MM-DD  during:month  has:link  has:pin  is:thread  "exact phrase"  -word
-in:#name and from:@name are resolved fuzzily first (in:#general -> in:#0-general).
+in:#name and from:@name are resolved fuzzily first (in:#deploy -> in:#team-deploys).
 Defaults: --count 20 (max 100), newest first. Reply results show [in thread TS].
 
 Examples:
   slack search 'in:#alerts after:2026-10-20 backup'
-  slack search 'why did we pick postfix' --sort score --context
+  slack search 'why did we switch databases' --sort score --context
   slack search 'from:@alice deploy' --count 50 --json""",
 )(cmd_search)
 
