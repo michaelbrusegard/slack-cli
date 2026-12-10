@@ -31,7 +31,7 @@ import urllib.parse
 import urllib.request
 from typing import ClassVar
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 API_BASE = "https://slack.com/api/"
 DEFAULT_TOKEN_FILE = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
