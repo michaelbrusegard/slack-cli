@@ -42,7 +42,7 @@ class Cache:
         return os.path.join(CACHE_DIR, key)
 
     def path(self, name):
-        return os.path.join(self.dir(), f"{name}.v2.json")
+        return os.path.join(self.dir(), f"{name}.json")
 
     def load(self, name):
         if self.refresh:
