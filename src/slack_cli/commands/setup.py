@@ -8,7 +8,7 @@ import tempfile
 
 from slack_cli.client import Client, header_scopes, token_file_path
 from slack_cli.core import TOKEN_ENV, SlackError, emit_json, out, warn
-from slack_cli.registry import USER_ONLY
+from slack_cli.registry import USER_ONLY, command
 
 
 def manifest_text(kind):
@@ -26,10 +26,45 @@ def manifest_scopes(kind):
         return None
 
 
+def manifest_args(p):
+    p.add_argument("kind", choices=["user", "bot"])
+
+
+@command(
+    "manifest",
+    "print an example Slack app manifest for a user or bot token",
+    """\
+Usage: slack manifest <user|bot>
+
+Prints a Slack app manifest with the scopes the CLI uses. Paste it into
+https://api.slack.com/apps -> Create New App -> From a manifest, install the
+app, and pass the token it shows to `slack login`. `user` issues a user token
+(xoxp-) that acts as you; `bot` issues a bot token (xoxb-) that posts as the
+bot and turns on Socket Mode.
+
+Example:
+  slack manifest user | pbcopy""",
+    args=manifest_args,
+)
 def cmd_manifest(ctx, a):
     sys.stdout.write(manifest_text(a.kind))
 
 
+@command(
+    "login",
+    "check a Slack token and save it for later commands",
+    """\
+Usage: slack login [--token-file PATH]
+
+Prompts for a user (xoxp-) or bot (xoxb-) token, or reads one line from stdin,
+checks it with auth.test, and saves it with mode 0600 to PATH, $SLACK_TOKEN_FILE,
+or ~/.config/slack-cli/token. Refuses to replace a symlink, which another tool
+manages. Get a token by creating a Slack app from an example manifest:
+`slack manifest user` or `slack manifest bot`.
+
+Example:
+  slack login < token.txt""",
+)
 def cmd_login(ctx, a):
     target = token_file_path(ctx.token_file)
     if os.path.islink(target):
@@ -67,6 +102,16 @@ def cmd_login(ctx, a):
         warn(f"${TOKEN_ENV} is set and is used instead of {target}")
 
 
+@command(
+    "whoami",
+    "show the authenticated user, team, and token scopes",
+    """\
+Usage: slack whoami
+
+Calls auth.test. Shows whether the token is a user (xoxp-) or bot (xoxb-) token,
+which file it came from, its scopes, and any scopes from the example manifest for
+that kind of token that it lacks (those need an app reinstall).""",
+)
 def cmd_whoami(ctx, a):
     r = ctx.client.call("auth.test")
     scopes = header_scopes(ctx.client.last_headers)

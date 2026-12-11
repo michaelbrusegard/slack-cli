@@ -15,9 +15,14 @@ Modules in `src/slack_cli/` import only from the ones listed before them:
 - `context.py`: `Ctx`, the cache, name resolution, time and permalink parsing,
   shared write and file helpers.
 - `render.py`: turns messages into text and JSON.
-- `registry.py`: the command table, `command()`, `USER_ONLY`.
+- `registry.py`: the command table, `command()`, `USER_ONLY`, shared flags.
 - `commands/`: one module per group of commands.
-- `cli.py`: help text, flag parsing, `run` and `main`.
+- `cli.py`: the `slack help` overview, global flags, `run` and `main`.
+
+A command is a `cmd_<name>(ctx, a)` function in its `commands/` module,
+decorated with `@command(name, summary, usage, args=<name>_args)`, where
+`<name>_args(p)` adds its flags. Keep the three together, and add the command
+to `GROUPS` in `cli.py` so `slack help` lists it.
 
 The manifests live in `src/slack_cli/manifests/` and are read through
 `importlib.resources`, so they work from a wheel and a zipapp. Tests live in

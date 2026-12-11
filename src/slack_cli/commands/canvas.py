@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from slack_cli.context import file_id_from, files_info, read_text, write_call
 from slack_cli.core import UsageError, emit_json, out, warn
+from slack_cli.registry import add_dry, command
 from slack_cli.render import Renderer
 
 
@@ -177,6 +178,53 @@ def show_canvas(ctx, f, a, out_path=None):
     out(text)
 
 
+def canvas_args(p):
+    p.add_argument("action", choices=["read", "sections", "create", "edit"])
+    p.add_argument("canvas", nargs="?")
+    p.add_argument("text", nargs="*")
+    p.add_argument("--html", action="store_true")
+    p.add_argument("--ids", action="store_true")
+    p.add_argument("--type")
+    p.add_argument("--contains")
+    p.add_argument("--title")
+    p.add_argument("--channel")
+    p.add_argument("--file", "-f")
+    p.add_argument(
+        "--op",
+        choices=[
+            "insert_at_end",
+            "insert_at_start",
+            "insert_after",
+            "insert_before",
+            "replace",
+            "delete",
+            "rename",
+        ],
+        default="insert_at_end",
+    )
+    p.add_argument("--section")
+    add_dry(p)
+
+
+@command(
+    "canvas",
+    "read, create, edit canvases; find section IDs",
+    """\
+Usage: slack canvas read <canvas-ID | permalink> [--ids] [--html]
+       slack canvas sections <canvas> [--type h1,h2,any_header,...] [--contains TEXT]
+       slack canvas create --title TITLE [MARKDOWN... | --file F | -] [--channel C] [--dry-run]
+       slack canvas edit <canvas> [--op OP] [--section ID] [MARKDOWN... | --file F | -] [--dry-run]
+
+read downloads the canvas and converts it to Markdown-ish text; --ids prefixes blocks
+with their section ID ({temp:C:...}) where the canvas exposes one.
+sections calls canvases.sections.lookup (default: all headers) and prints section IDs.
+edit ops: insert_at_end (default), insert_at_start, insert_after/insert_before
+(--section), replace (--section; without it the WHOLE canvas is replaced), delete
+(--section), rename (text is the new title).
+--channel on create adds the canvas as a channel tab.
+Needs canvases:read / canvases:write.""",
+    args=canvas_args,
+)
 def cmd_canvas(ctx, a):
     if a.action == "create":
         a.text = ([a.canvas] if a.canvas else []) + list(a.text)

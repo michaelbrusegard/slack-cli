@@ -25,6 +25,7 @@ from slack_cli.core import (
     out,
     warn,
 )
+from slack_cli.registry import add_dry, add_send_opts, command
 from slack_cli.render import Renderer
 
 
@@ -189,6 +190,34 @@ def print_text_block(text):
     out("--- end ---")
 
 
+def send_args(p):
+    add_send_opts(p)
+
+
+@command(
+    "send",
+    "send a message or thread reply",
+    """\
+Usage: slack send <conversation> <text... | - | --file F> [--thread TS|PERMALINK]
+                  [--broadcast] [--allow-broadcast] [--no-unfurl] [--dry-run]
+       slack send --thread <permalink> <text...>
+
+- Text comes from the arguments (joined by spaces), '-' (stdin), or --file PATH / --file -.
+  Prefer --file for multi-line text: no shell-quoting accidents.
+- --thread takes a ts or any permalink; a reply permalink posts into its parent thread.
+  With a permalink the destination can be omitted.
+- --broadcast also posts the thread reply to the channel.
+- @here/@channel/@everyone (<!here> etc.) are refused unless --allow-broadcast.
+- --dry-run prints the destination, thread, resolved mentions, warnings, and the exact
+  chat.postMessage payload, and sends nothing.
+- Prints the permalink of the sent message.
+Use Slack mrkdwn: *bold* _italic_ `code` > quote <url|label> <@U...> mentions.
+
+Example:
+  slack send --thread 'https://x.slack.com/archives/C1/p1700000000000100' --file /tmp/reply.txt --dry-run
+""",
+    args=send_args,
+)
 def cmd_send(ctx, a):
     split_dest(ctx, a)
     text = read_text(a.text, a.file)
@@ -216,6 +245,22 @@ def cmd_send(ctx, a):
     out(f"sent <{link}>")
 
 
+def schedule_args(p):
+    add_send_opts(p)
+    p.add_argument("--at", required=True)
+
+
+@command(
+    "schedule",
+    "schedule a message",
+    """\
+Usage: slack schedule <conversation> --at TIME <text... | - | --file F> [--thread TS|PERMALINK]
+                      [--broadcast] [--allow-broadcast] [--dry-run]
+
+TIME: +30m, +2h, 1d (from now), YYYY-MM-DDTHH:MM (local time), or epoch. Max 120 days.
+Same safety checks as send. List with `slack scheduled`, delete with `slack unschedule`.""",
+    args=schedule_args,
+)
 def cmd_schedule(ctx, a):
     split_dest(ctx, a)
     text = read_text(a.text, a.file)
@@ -254,6 +299,17 @@ def cmd_schedule(ctx, a):
     )
 
 
+def scheduled_args(p):
+    p.add_argument("channel", nargs="?")
+
+
+@command(
+    "scheduled",
+    "list scheduled messages",
+    """\
+Usage: slack scheduled [conversation]""",
+    args=scheduled_args,
+)
 def cmd_scheduled(ctx, a):
     params = {"channel": ctx.resolve_conv(a.channel) if a.channel else None}
     items = list(
@@ -278,6 +334,19 @@ def cmd_scheduled(ctx, a):
         )
 
 
+def unschedule_args(p):
+    p.add_argument("channel")
+    p.add_argument("id")
+    add_dry(p)
+
+
+@command(
+    "unschedule",
+    "delete a scheduled message",
+    """\
+Usage: slack unschedule <conversation> <scheduled-message-ID> [--dry-run]""",
+    args=unschedule_args,
+)
 def cmd_unschedule(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     write_call(
@@ -319,6 +388,22 @@ def own_message(ctx, cid, ts):
     return m
 
 
+def edit_args(p):
+    p.add_argument("ref", nargs="+")
+    p.add_argument("--file", "-f")
+    p.add_argument("--allow-broadcast", action="store_true")
+    add_dry(p)
+
+
+@command(
+    "edit",
+    "edit one of your own messages",
+    """\
+Usage: slack edit <permalink | conversation ts> <new text... | - | --file F> [--dry-run]
+
+Refuses messages that are not yours. --dry-run shows the old and new text.""",
+    args=edit_args,
+)
 def cmd_edit(ctx, a):
     cid, ts, thread, rest = message_ref(ctx, a.ref)
     text = read_text(rest, a.file)
@@ -347,6 +432,20 @@ def cmd_edit(ctx, a):
     return r
 
 
+def delete_args(p):
+    p.add_argument("ref", nargs="+")
+    add_dry(p)
+
+
+@command(
+    "delete",
+    "delete one of your own messages",
+    """\
+Usage: slack delete <permalink | conversation ts> [--dry-run]
+
+Refuses messages that are not yours. Deletion cannot be undone.""",
+    args=delete_args,
+)
 def cmd_delete(ctx, a):
     cid, ts, thread, rest = message_ref(ctx, a.ref)
     if rest:
@@ -367,6 +466,17 @@ def cmd_delete(ctx, a):
     )
 
 
+def permalink_args(p):
+    p.add_argument("ref", nargs="+")
+
+
+@command(
+    "permalink",
+    "get the permalink for a message",
+    """\
+Usage: slack permalink <conversation> <ts>""",
+    args=permalink_args,
+)
 def cmd_permalink(ctx, a):
     cid, ts, _thread, rest = message_ref(ctx, a.ref)
     if rest:
@@ -377,6 +487,21 @@ def cmd_permalink(ctx, a):
     out(r.get("permalink"))
 
 
+def react_args(p):
+    p.add_argument("args", nargs="+")
+    p.add_argument("--remove", action="store_true")
+    add_dry(p)
+
+
+@command(
+    "react",
+    "add (or --remove) an emoji reaction",
+    """\
+Usage: slack react <permalink | conversation ts> <emoji-name> [--remove] [--dry-run]
+
+The emoji name may include colons.""",
+    args=react_args,
+)
 def cmd_react(ctx, a, remove=False):
     if len(a.args) < 2:
         raise UsageError(
@@ -401,6 +526,28 @@ def cmd_react(ctx, a, remove=False):
     )
 
 
+command(
+    "unreact",
+    "remove your emoji reaction",
+    """\
+Usage: slack unreact <permalink | conversation ts> <emoji-name> [--dry-run]""",
+    args=react_args,
+)(lambda ctx, a: cmd_react(ctx, a, remove=True))
+
+
+def create_channel_args(p):
+    p.add_argument("name")
+    p.add_argument("--private", action="store_true")
+    add_dry(p)
+
+
+@command(
+    "create-channel",
+    "create a channel",
+    """\
+Usage: slack create-channel <name> [--private] [--dry-run]""",
+    args=create_channel_args,
+)
 def cmd_create_channel(ctx, a):
     name = a.name.lstrip("#")
     if not re.match(r"^[a-z0-9][a-z0-9_\-]{0,79}$", name):
@@ -419,6 +566,21 @@ def cmd_create_channel(ctx, a):
     )
 
 
+def open_args(p):
+    p.add_argument("users", nargs="+")
+    add_dry(p)
+
+
+@command(
+    "open",
+    "open (or find) a DM or group DM",
+    """\
+Usage: slack open <@user> [@user ...] [--dry-run]
+
+Prints the conversation ID. One user opens a DM; 2-8 users a group DM.""",
+    aliases=("dm",),
+    args=open_args,
+)
 def cmd_open(ctx, a):
     uids = [ctx.resolve_user(u) for u in a.users]
     names = ", ".join("@" + ctx.user_name(u) for u in uids)
@@ -434,6 +596,19 @@ def cmd_open(ctx, a):
     )
 
 
+def invite_args(p):
+    p.add_argument("channel")
+    p.add_argument("users", nargs="+")
+    add_dry(p)
+
+
+@command(
+    "invite",
+    "invite users to a channel",
+    """\
+Usage: slack invite <conversation> <@user> [@user ...] [--dry-run]""",
+    args=invite_args,
+)
 def cmd_invite(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     uids = [ctx.resolve_user(u) for u in a.users]
@@ -448,6 +623,30 @@ def cmd_invite(ctx, a):
     )
 
 
+def upload_args(p):
+    p.add_argument("path")
+    p.add_argument("--channel", "-c")
+    p.add_argument("--thread", "-t")
+    p.add_argument("--comment")
+    p.add_argument("--comment-file")
+    p.add_argument("--title")
+    p.add_argument("--name")
+    p.add_argument("--alt")
+    p.add_argument("--allow-broadcast", action="store_true")
+    add_dry(p)
+
+
+@command(
+    "upload",
+    "upload a file, optionally to a channel or thread",
+    """\
+Usage: slack upload <path | -> [--channel C] [--thread TS|PERMALINK] [--comment TEXT | --comment-file F]
+                    [--title T] [--name N] [--alt TEXT] [--dry-run]
+
+Uses files.getUploadURLExternal -> upload -> files.completeUploadExternal.
+Without --channel/--thread the file stays private to the token's owner. Needs files:write.""",
+    args=upload_args,
+)
 def cmd_upload(ctx, a):
     if a.path == "-":
         data = sys.stdin.buffer.read()

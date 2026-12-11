@@ -9,7 +9,7 @@ USER_ONLY = {
 COMMANDS = {}
 
 
-def command(name, summary, usage, aliases=()):
+def command(name, summary, usage, aliases=(), args=None):
     if name in USER_ONLY:
         summary += " (user token)"
 
@@ -19,6 +19,7 @@ def command(name, summary, usage, aliases=()):
             "summary": summary,
             "usage": usage,
             "aliases": aliases,
+            "args": args,
         }
         for al in aliases:
             COMMANDS[al] = {
@@ -26,7 +27,23 @@ def command(name, summary, usage, aliases=()):
                 "summary": summary,
                 "usage": usage,
                 "alias_of": name,
+                "args": args,
             }
         return fn
 
     return deco
+
+
+def add_dry(p):
+    p.add_argument("--dry-run", action="store_true")
+
+
+def add_send_opts(p):
+    p.add_argument("dest", nargs="?")
+    p.add_argument("text", nargs="*")
+    p.add_argument("--file", "-f")
+    p.add_argument("--thread", "-t")
+    p.add_argument("--broadcast", action="store_true")
+    p.add_argument("--allow-broadcast", action="store_true")
+    p.add_argument("--no-unfurl", action="store_true")
+    add_dry(p)

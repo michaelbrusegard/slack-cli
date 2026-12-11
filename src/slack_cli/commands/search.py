@@ -7,6 +7,7 @@ import urllib.request
 from slack_cli.client import format_api_error
 from slack_cli.context import iso
 from slack_cli.core import SlackError, UsageError, emit_json, out, warn
+from slack_cli.registry import command
 from slack_cli.render import Renderer
 
 
@@ -53,6 +54,44 @@ RTS_FALLBACK_ERRORS = {
 }
 
 
+def search_args(p):
+    p.add_argument("query", nargs="+")
+    p.add_argument("--count", "-n", type=int, default=20)
+    p.add_argument("--cursor")
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--sort", choices=["timestamp", "score"], default="timestamp")
+    p.add_argument("--asc", action="store_true")
+    p.add_argument("--public", action="store_true")
+    p.add_argument("--context", action="store_true")
+    p.add_argument("--keyword", action="store_true")
+    p.add_argument("--legacy", action="store_true")
+
+
+@command(
+    "search",
+    "search messages (public, private, DMs; Slack search operators)",
+    """\
+Usage: slack search <query...> [--count N] [--cursor C] [--sort timestamp|score] [--asc]
+                    [--public] [--context] [--keyword] [--legacy [--page N]]
+
+Searches everything the user can see: public and private channels, DMs and group DMs.
+Uses Slack's Real-time Search API (assistant.search.context). When the token lacks
+the search:read.* scopes, it falls back to search.messages with a warning.
+--sort score ranks by relevance, semantically on plans that support it (--keyword
+turns that off); timestamp is keyword search, newest first.
+--context also prints the messages around each hit. --public searches only public
+channels. --legacy forces search.messages, whose --page paginates.
+Operators: in:#channel  in:@user  from:@user  to:@user  before:YYYY-MM-DD  after:YYYY-MM-DD
+           on:YYYY-MM-DD  during:month  has:link  has:pin  is:thread  "exact phrase"  -word
+in:#name and from:@name are resolved fuzzily first (in:#deploy -> in:#team-deploys).
+Defaults: --count 20 (max 100), newest first. Reply results show [in thread TS].
+
+Examples:
+  slack search 'in:#alerts after:2026-10-20 backup'
+  slack search 'why did we switch databases' --sort score --context
+  slack search 'from:@alice deploy' --count 50 --json""",
+    args=search_args,
+)
 def cmd_search(ctx, a):
     if not a.legacy and a.page == 1 and search_rts(ctx, a) is not None:
         return
@@ -244,6 +283,25 @@ def search_legacy(ctx, a):
         )
 
 
+def search_files_args(p):
+    p.add_argument("query", nargs="+")
+    p.add_argument("--count", "-n", type=int, default=20)
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--sort", choices=["timestamp", "score"], default="timestamp")
+    p.add_argument("--asc", action="store_true")
+
+
+@command(
+    "search-files",
+    "search files, canvases, and lists by name/content",
+    """\
+Usage: slack search-files <query...> [--count N] [--page N] [--sort timestamp|score] [--asc]
+
+Uses search.files. Filter by type with operators such as type:canvases, type:lists,
+type:images, type:pdfs, type:snippets, plus in:#channel and from:@user.
+Read a result with: slack file <ID>   (canvases: slack canvas read <ID>)""",
+    args=search_files_args,
+)
 def cmd_search_files(ctx, a):
     query = search_rewrite(ctx, " ".join(a.query))
     r = ctx.client.call(

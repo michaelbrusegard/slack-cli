@@ -11,6 +11,7 @@ from slack_cli.context import (
     write_call,
 )
 from slack_cli.core import SlackError, UsageError, emit_json, out
+from slack_cli.registry import add_dry, command
 from slack_cli.render import Renderer
 
 
@@ -157,6 +158,38 @@ def list_fields(ctx, list_id, specs, schema):
     return cells
 
 
+def list_args(p):
+    p.add_argument("action", choices=["read", "create", "add", "update"])
+    p.add_argument("list", nargs="?")
+    p.add_argument("--limit", "-n", type=int)
+    p.add_argument("--archived", action="store_true")
+    p.add_argument("--schema")
+    p.add_argument("--todo", action="store_true")
+    p.add_argument("--field", action="append")
+    p.add_argument("--cells")
+    p.add_argument("--row")
+    p.add_argument("--parent")
+    add_dry(p)
+
+
+@command(
+    "list",
+    "Slack Lists: read items, create a list, add or update items",
+    """\
+Usage: slack list read <list-ID | permalink> [--limit N] [--archived]
+       slack list create <NAME> [--schema JSON|@file] [--todo] [--dry-run]
+       slack list add <list> [--field COLUMN=VALUE]... [--cells JSON|@file] [--parent REC] [--dry-run]
+       slack list update <list> --row REC [--field COLUMN=VALUE]... [--cells JSON|@file] [--dry-run]
+
+COLUMN is the column name, key, or ID (see `list read` header). --field converts
+values by column type: text, number, rating, select (option label or value;
+comma-separated for multi), user (@names), channel, date (YYYY-MM-DD or 2d etc.),
+checkbox (true/false), email, phone. For other types pass raw cells with --cells.
+Needs lists:read / lists:write and a paid plan.
+
+Note: `list create` takes the name as its argument:  slack list create 'Bug triage'""",
+    args=list_args,
+)
 def cmd_list(ctx, a):
     if a.action == "read":
         lid = file_id_from(a.list)

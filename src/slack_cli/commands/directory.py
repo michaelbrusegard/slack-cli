@@ -1,5 +1,6 @@
 from slack_cli.context import conv_summary, fuzzy_rank, norm, user_summary
 from slack_cli.core import SlackError, emit_json, out
+from slack_cli.registry import command
 
 
 def user_flags(u, team_id):
@@ -29,6 +30,23 @@ def user_row(u, team_id):
     return "  ".join(b for b in bits if b)
 
 
+def users_args(p):
+    p.add_argument("query", nargs="*")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--limit", "-n", type=int)
+
+
+@command(
+    "users",
+    "search or list users by name, handle, title, or email",
+    """\
+Usage: slack users [query...] [--all] [--limit N]
+
+Case-insensitive fuzzy match over handle, display name, real name, email, and title.
+Without a query, lists everyone (deactivated users only with --all). Slack Connect
+users appear once they have been seen in a message or looked up by email/ID.""",
+    args=users_args,
+)
 def cmd_users(ctx, a):
     def people(force=False):
         found = [u for u in ctx.users(force).values() if u and not u.get("is_bot_id")]
@@ -58,6 +76,20 @@ def cmd_users(ctx, a):
         )
 
 
+def user_args(p):
+    p.add_argument("user", nargs="+")
+
+
+@command(
+    "user",
+    "show a user's profile (ID, mention, title, tz, status)",
+    """\
+Usage: slack user <@handle | name | email | U-ID>
+
+Prints the mention syntax (<@U...>) to use in messages. Email needs users:read.email.""",
+    aliases=("whois",),
+    args=user_args,
+)
 def cmd_user(ctx, a):
     uid = ctx.resolve_user(" ".join(a.user))
     u = ctx.client.call("users.info", {"user": uid})["user"]
@@ -118,6 +150,22 @@ def conv_flags(c):
     return flags
 
 
+def channels_args(p):
+    p.add_argument("query", nargs="*")
+    p.add_argument("--member", action="store_true")
+    p.add_argument("--archived", action="store_true")
+
+
+@command(
+    "channels",
+    "find channels by name (fuzzy); all channels you can see",
+    """\
+Usage: slack channels [query...] [--member] [--archived]
+
+Lists public and private channels (not DMs; see: slack conversations). Matches names,
+previous names, topic, and purpose. Cached for 6h; --refresh refetches.""",
+    args=channels_args,
+)
 def cmd_channels(ctx, a):
     convs = [
         c for c in ctx.convs().values() if c and not c["is_im"] and not c["is_mpim"]
@@ -161,6 +209,20 @@ def cmd_channels(ctx, a):
         raise SlackError("no matching channels")
 
 
+def conversations_args(p):
+    p.add_argument("--types")
+    p.add_argument("--archived", action="store_true")
+
+
+@command(
+    "conversations",
+    "list your conversations, including DMs and group DMs",
+    """\
+Usage: slack conversations [--types public,private,dm,group] [--archived]
+
+Uses users.conversations, so only conversations you are a member of.""",
+    args=conversations_args,
+)
 def cmd_conversations(ctx, a):
     types = ctx.conv_types(a.types)
     items = list(
@@ -199,6 +261,17 @@ def cmd_conversations(ctx, a):
         out(f"{r['id']}  {r['label']}  ({kind}{extra})")
 
 
+def members_args(p):
+    p.add_argument("channel")
+
+
+@command(
+    "members",
+    "list a channel's members",
+    """\
+Usage: slack members <conversation>""",
+    args=members_args,
+)
 def cmd_members(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     ids = list(
@@ -224,6 +297,19 @@ def cmd_members(ctx, a):
         )
 
 
+def usergroups_args(p):
+    p.add_argument("--all", action="store_true")
+
+
+@command(
+    "usergroups",
+    "list user groups (@team handles) and their members",
+    """\
+Usage: slack usergroups [--all]
+
+Needs usergroups:read. Mention a group in a message with <!subteam^ID>.""",
+    args=usergroups_args,
+)
 def cmd_usergroups(ctx, a):
     r = ctx.client.call(
         "usergroups.list", {"include_users": True, "include_disabled": a.all}
@@ -238,6 +324,19 @@ def cmd_usergroups(ctx, a):
         )
 
 
+def emoji_args(p):
+    p.add_argument("query", nargs="?")
+
+
+@command(
+    "emoji",
+    "list custom emoji",
+    """\
+Usage: slack emoji [substring]
+
+Needs emoji:read.""",
+    args=emoji_args,
+)
 def cmd_emoji(ctx, a):
     emoji = ctx.client.call("emoji.list").get("emoji") or {}
     names = sorted(emoji)

@@ -25,6 +25,7 @@ from slack_cli.core import (
     out,
     warn,
 )
+from slack_cli.registry import add_dry, command
 from slack_cli.render import Renderer
 
 
@@ -83,6 +84,33 @@ def latest_bound_keeping_newest_page():
     return f"{time.time() + 60:.6f}"
 
 
+def history_args(p):
+    p.add_argument("channel")
+    p.add_argument("--since")
+    p.add_argument("--until")
+    p.add_argument("--limit", "-n", type=int, default=50)
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--cursor")
+    p.add_argument("--replies", action="store_true")
+
+
+@command(
+    "history",
+    "read channel or DM history with reply counts",
+    """\
+Usage: slack history <conversation> [--since T] [--until T] [--limit N] [--all] [--cursor C] [--replies]
+
+Oldest first. Default --limit 50 (the newest 50 in the window). --all paginates the
+whole window. When more exists, the last line gives a --cursor for older messages.
+--replies also fetches every thread in the window and prints replies indented (↳).
+Threads show as [thread: N replies, last TIME]; open one with: slack thread <permalink>
+
+Examples:
+  slack history '#alerts' --since 1d
+  slack history @alice --limit 20
+  slack history C0123456789 --since 2026-10-01 --until 2026-10-08 --all --json""",
+    args=history_args,
+)
 def cmd_history(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     oldest = f"{parse_time(a.since):.6f}" if a.since else None
@@ -137,6 +165,23 @@ def cmd_history(ctx, a):
         )
 
 
+def thread_args(p):
+    p.add_argument("ref", nargs="+")
+    p.add_argument("--limit", "-n", type=int)
+
+
+@command(
+    "thread",
+    "read a whole thread from a permalink (reply links included)",
+    """\
+Usage: slack thread <permalink> [--limit N]
+       slack thread <conversation> <ts> [--limit N]
+
+Always prints the whole thread, parent first. A reply permalink (?thread_ts=...)
+or a reply ts opens its parent thread; "» " marks the message the link pointed at
+(JSON: "linked": true). Full pagination unless --limit is given.""",
+    args=thread_args,
+)
 def cmd_thread(ctx, a):
     cid, ts, thread_ts, rest = message_ref(ctx, a.ref, "thread")
     if rest:
@@ -173,6 +218,30 @@ def cmd_thread(ctx, a):
         )
 
 
+def unreads_args(p):
+    p.add_argument("--channel", "-c", action="append")
+    p.add_argument("--types")
+    p.add_argument("--limit", "-n", type=int, default=20)
+    p.add_argument("--mark", action="store_true")
+    add_dry(p)
+
+
+@command(
+    "unreads",
+    "unread messages in your channels, DMs, and group DMs",
+    """\
+Usage: slack unreads [--channel C]... [--types public,private,dm,group] [--limit N] [--mark [--dry-run]]
+
+Lists your conversations, reads last_read with conversations.info in parallel, then
+fetches messages newer than last_read. Your own messages and join/leave notices are
+skipped. --limit is per conversation (default 20) and keeps the OLDEST unread
+messages; "N+" means more are unread (the last line says how to read the rest).
+--mark marks each shown conversation read through the newest message shown
+(conversations.mark), so unseen messages stay unread. --mark --dry-run shows
+what it would mark.
+Limit: unread thread replies (the Threads view) have no public API and are not shown.""",
+    args=unreads_args,
+)
 def cmd_unreads(ctx, a):
     t0 = time.time()
     types = ctx.conv_types(a.types)
@@ -328,6 +397,19 @@ def cmd_unreads(ctx, a):
         raise SlackError("every conversation failed")
 
 
+def pins_args(p):
+    p.add_argument("channel")
+
+
+@command(
+    "pins",
+    "list pinned items in a conversation",
+    """\
+Usage: slack pins <conversation>
+
+Needs pins:read.""",
+    args=pins_args,
+)
 def cmd_pins(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     items = ctx.client.call("pins.list", {"channel": cid}).get("items") or []
@@ -354,6 +436,19 @@ def cmd_pins(ctx, a):
             out(f"[{r['type']}]")
 
 
+def bookmarks_args(p):
+    p.add_argument("channel")
+
+
+@command(
+    "bookmarks",
+    "list a channel's bookmarks",
+    """\
+Usage: slack bookmarks <conversation>
+
+Needs bookmarks:read.""",
+    args=bookmarks_args,
+)
 def cmd_bookmarks(ctx, a):
     cid = ctx.resolve_conv(a.channel)
     items = (
@@ -369,6 +464,19 @@ def cmd_bookmarks(ctx, a):
         )
 
 
+def reactions_args(p):
+    p.add_argument("ref", nargs="+")
+
+
+@command(
+    "reactions",
+    "show who reacted to a message",
+    """\
+Usage: slack reactions <permalink | conversation ts>
+
+Needs reactions:read.""",
+    args=reactions_args,
+)
 def cmd_reactions(ctx, a):
     cid, ts, _thread, rest = message_ref(ctx, a.ref)
     if rest:
@@ -422,6 +530,31 @@ def safe_name(name):
     return name[:120]
 
 
+def file_args(p):
+    p.add_argument("ref")
+    p.add_argument("outfile", nargs="?")
+    p.add_argument("--out", "-o")
+    p.add_argument("--info", action="store_true")
+    p.add_argument("--save", action="store_true")
+    p.add_argument("--html", action="store_true")
+    p.add_argument("--ids", action="store_true")
+
+
+@command(
+    "file",
+    "show or download a file; print text files directly",
+    """\
+Usage: slack file <F-ID | file permalink | url_private | message permalink> [outfile]
+                  [--out PATH] [--info] [--save]
+
+Runs files.info, then downloads url_private with the token.
+- text-like files (text/*, JSON, code, snippets) print to stdout unless --out/--save
+- other files save to --out, or to $TMPDIR/slack-cli-files/<ID>/<name>; the path is printed
+- canvases print as text (same as: slack canvas read)
+- --info prints metadata only
+A message permalink picks that message's file (if it has several, they are listed).""",
+    args=file_args,
+)
 def cmd_file(ctx, a):
     ref = a.ref
     out_path = a.out or a.outfile
