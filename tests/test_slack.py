@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import pathlib
 import re
@@ -7,7 +8,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from slack_cli import cli, client, context, core, registry
+from slack_cli import cli, client, context, core, registry, websocket
+from slack_cli.commands import listen
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -25,7 +27,8 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(client.token_kind("xoxb-1-2"), "bot")
         self.assertEqual(client.token_kind("xoxe.xoxp-1-2"), "user")
         self.assertEqual(client.token_kind("xoxe.xoxb-1-2"), "bot")
-        self.assertEqual(client.token_kind("xapp-1-2"), "unknown")
+        self.assertEqual(client.token_kind("xapp-1-2"), "app")
+        self.assertEqual(client.token_kind("xyz-1-2"), "unknown")
 
     def test_source_precedence(self):
         env = {"SLACK_TOKEN": "xoxp-env", "SLACK_TOKEN_FILE": "/env/token"}
@@ -205,6 +208,156 @@ class PermalinkTests(unittest.TestCase):
             ),
             ("C0123456789", "1700000000.000200", "1700000000.000100"),
         )
+
+
+class FakeSocket:
+    """Hands out the bytes and errors it was given, one recv at a time."""
+
+    def __init__(self, *chunks):
+        self.chunks = list(chunks)
+        self.sent = b""
+
+    def recv(self, _size):
+        if not self.chunks:
+            return b""
+        chunk = self.chunks.pop(0)
+        if isinstance(chunk, Exception):
+            raise chunk
+        return chunk
+
+    def sendall(self, data):
+        self.sent += data
+
+    def close(self):
+        pass
+
+
+def server_frame(opcode, payload, final=True):
+    frame = websocket.encode_frame(opcode, payload, b"")
+    return frame if final else bytes([frame[0] & 0x7F]) + frame[1:]
+
+
+def client_frames(data):
+    ws = websocket.WebSocket(FakeSocket(data))
+    frames = []
+    while ws.buffer or ws.sock.chunks:
+        frames.append(ws._frame()[1:])
+    return frames
+
+
+class WebSocketTests(unittest.TestCase):
+    def test_accept_key_matches_the_rfc_example(self):
+        self.assertEqual(
+            websocket.accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+        )
+
+    def test_reads_every_length_encoding(self):
+        for size in (5, 300, 70000):
+            payload = b"x" * size
+            with self.subTest(size=size):
+                ws = websocket.WebSocket(
+                    FakeSocket(server_frame(websocket.TEXT, payload))
+                )
+                self.assertEqual(ws.receive(), payload.decode())
+
+    def test_client_frames_are_masked_and_decode(self):
+        frame = websocket.encode_frame(websocket.TEXT, b"hello", b"abcd")
+        self.assertTrue(frame[1] & 0x80)
+        self.assertEqual(client_frames(frame), [(websocket.TEXT, b"hello")])
+
+    def test_joins_fragments_split_across_reads(self):
+        data = server_frame(websocket.TEXT, b"hel", final=False) + server_frame(
+            0x0, b"lo"
+        )
+        ws = websocket.WebSocket(FakeSocket(data[:3], data[3:9], data[9:]))
+        self.assertEqual(ws.receive(), "hello")
+
+    def test_answers_pings_and_ends_on_close(self):
+        sock = FakeSocket(
+            server_frame(websocket.PING, b"p"), server_frame(websocket.CLOSE, b"")
+        )
+        ws = websocket.WebSocket(sock)
+        self.assertIsNone(ws.receive())
+        self.assertEqual(
+            client_frames(sock.sent),
+            [(websocket.PONG, b"p"), (websocket.CLOSE, b"")],
+        )
+
+    def test_a_timeout_pings_and_keeps_the_partial_frame(self):
+        frame = server_frame(websocket.TEXT, b"still here")
+        sock = FakeSocket(frame[:4], TimeoutError(), frame[4:])
+        ws = websocket.WebSocket(sock)
+        self.assertEqual(ws.receive(), "still here")
+        self.assertEqual(client_frames(sock.sent), [(websocket.PING, b"")])
+
+    def test_two_timeouts_in_a_row_drop_the_connection(self):
+        ws = websocket.WebSocket(FakeSocket(TimeoutError(), TimeoutError()))
+        with self.assertRaisesRegex(ConnectionError, "stopped answering"):
+            ws.receive()
+
+
+class ListenTests(unittest.TestCase):
+    def envelope(self, envelope_type, event=None, envelope_id=None):
+        body = {"type": envelope_type}
+        if envelope_id:
+            body["envelope_id"] = envelope_id
+        if event:
+            body["payload"] = {"event": event}
+        return server_frame(websocket.TEXT, json.dumps(body).encode())
+
+    def test_acknowledges_every_envelope_and_prints_wanted_events(self):
+        sock = FakeSocket(
+            self.envelope("hello"),
+            self.envelope(
+                "events_api", {"type": "reaction_added", "reaction": "x"}, "1"
+            ),
+            self.envelope("events_api", {"type": "message", "text": "hi"}, "2"),
+            self.envelope("disconnect", envelope_id=None),
+            self.envelope("events_api", {"type": "reaction_added"}, "3"),
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            arrived = listen.forward(websocket.WebSocket(sock), {"reaction_added"})
+        self.assertTrue(arrived)
+        self.assertEqual(
+            [json.loads(line) for line in buf.getvalue().splitlines()],
+            [{"event": {"type": "reaction_added", "reaction": "x"}}],
+        )
+        self.assertEqual(
+            [json.loads(payload) for _, payload in client_frames(sock.sent)],
+            [{"envelope_id": "1"}, {"envelope_id": "2"}],
+        )
+
+    def test_a_connection_closed_at_once_counts_as_nothing_arrived(self):
+        sock = FakeSocket(server_frame(websocket.CLOSE, b""))
+        self.assertFalse(listen.forward(websocket.WebSocket(sock), set()))
+
+    def test_network_failures_are_retried_and_refusals_end_it(self):
+        c = client.Client("/unused")
+        c._token = "xapp-1-2"
+        network = core.SlackError("network error calling apps.connections.open")
+        with (
+            mock.patch.object(client.Client, "call", side_effect=network),
+            self.assertRaises(ConnectionError),
+        ):
+            listen.connection_url(c)
+        refused = {"ok": False, "error": "invalid_auth"}
+        with (
+            mock.patch.object(client.Client, "call", return_value=refused),
+            self.assertRaisesRegex(core.SlackError, "invalid_auth"),
+        ):
+            listen.connection_url(c)
+
+    def test_opening_a_connection_is_not_a_write(self):
+        self.assertTrue(core.READ_METHOD_RE.search("apps.connections.open"))
+
+    def test_refuses_tokens_that_are_not_app_level(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            self.assertRaisesRegex(core.SlackError, "app-level token"),
+        ):
+            cli.run(["listen", "--token-file", token_file(d, "xoxb-1-2")])
 
 
 if __name__ == "__main__":

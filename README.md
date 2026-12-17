@@ -148,6 +148,28 @@ reactions and user lookup. The other commands need more scopes:
 | group DMs              | `mpim:read`, `mpim:history`           |
 | `create-channel`, `invite` | `channels:manage`, `groups:write` |
 
+## Events
+
+`slack listen` prints each event the app is subscribed to as one line of JSON,
+as it happens, so a script can act on reactions, mentions or messages. Each line
+is Slack's event callback: the event is under `.event`, and its `event_id` stays
+the same when Slack sends an event again.
+
+```sh
+slack listen --events reaction_added --token-file ~/.config/slack-cli/app-token |
+  while read -r event; do printf '%s\n' "$event" | jq -r .event.reaction; done
+```
+
+It connects through Socket Mode, which the bot manifest turns on, and that takes
+the app's app-level token (`xapp-`) rather than its bot or user token. Make one
+in the app's settings under *Basic Information → App-Level Tokens*, with the
+`connections:write` scope, and pass it with `--token-file` or
+`$SLACK_TOKEN_FILE`. The bot manifest subscribes to mentions, messages and
+reactions; `--events` keeps only the types you name. The command connects again
+whenever Slack closes the connection, which Slack does every few hours, and
+waits and tries again while the network is down. Only a token Slack refuses
+ends it.
+
 ## Development
 
 ```sh

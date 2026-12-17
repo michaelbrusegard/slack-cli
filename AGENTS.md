@@ -12,6 +12,7 @@ Modules in `src/slack_cli/` import only from the ones listed before them:
 
 - `core.py`: constants, `SlackError`, `UsageError`, output helpers.
 - `client.py`: token sources, `Client` (HTTP, retries, dry-run), API errors.
+- `websocket.py`: the WebSocket client `slack listen` uses for Socket Mode.
 - `context.py`: `Ctx`, the cache, name resolution, time and permalink parsing,
   shared write and file helpers.
 - `render.py`: turns messages into text and JSON.
@@ -50,7 +51,8 @@ The manifests live in `src/slack_cli/manifests/` and are read through
 
 ## User and bot tokens
 
-The token is a user token (`xoxp-`) or a bot token (`xoxb-`). When a command
+The token is a user token (`xoxp-`) or a bot token (`xoxb-`); `slack listen` alone
+takes the app's app-level token (`xapp-`), which Socket Mode needs. When a command
 gains a Slack method, look up that method's accepted token types in Slack's
 reference. If a bot token cannot do the command's job, add the command to
 `USER_ONLY` with the reason and update the table in the README. The change is

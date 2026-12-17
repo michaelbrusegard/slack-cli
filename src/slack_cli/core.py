@@ -52,7 +52,7 @@ WORKERS = 8
 
 
 READ_METHOD_RE = re.compile(
-    r"(^auth\.test$|^search\.|^assistant\.search\.|^users\.conversations$|^users\.profile\.get$"
+    r"(^auth\.test$|^apps\.connections\.open$|^search\.|^assistant\.search\.|^users\.conversations$|^users\.profile\.get$"
     r"|^users\.lookupByEmail$|\.list$|\.info$|\.history$|\.replies$|\.members$"
     r"|\.get$|\.getPermalink$|\.lookup$)"
 )

@@ -1,8 +1,9 @@
 """slack: a Slack Web API CLI for people and coding agents.
 
 Standard library only. Auth is a Slack user (xoxp-) or bot
-(xoxb-) token from --token-file, $SLACK_TOKEN, $SLACK_TOKEN_FILE, or the file
-`slack login` writes. The token is never printed or logged.
+(xoxb-) token, or an app-level (xapp-) token for `slack listen`, from --token-file,
+$SLACK_TOKEN, $SLACK_TOKEN_FILE, or the file `slack login` writes. The token is
+never printed or logged.
 """
 
 import argparse
@@ -46,6 +47,7 @@ GROUPS = [
             "permalink",
         ],
     ),
+    ("Events", ["listen"]),
     ("Setup", ["login", "whoami", "manifest"]),
     (
         "People and conversations",
@@ -105,7 +107,8 @@ content from blocks, attachments, and files is included.
 Auth: a Slack user token (xoxp-) or bot token (xoxb-), from the first of
 --token-file, $SLACK_TOKEN, $SLACK_TOKEN_FILE, and ~/.config/slack-cli/token, which
 `slack login` writes. A bot token works for every command except those marked
-(user token); `slack whoami` shows which kind is in use. Never read the token
+(user token); `slack listen` takes the app's app-level token (xapp-) instead.
+`slack whoami` shows which kind is in use. Never read the token
 yourself; use `slack api <method> key=value` for anything not covered here.
 
 Out of scope (needs undocumented APIs or a browser xoxc token): native Slack drafts,

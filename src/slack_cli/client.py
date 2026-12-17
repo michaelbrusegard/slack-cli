@@ -95,7 +95,7 @@ def token_file_path(flag=None):
 
 def token_kind(token):
     prefix = token.removeprefix("xoxe.")[:5]
-    return {"xoxp-": "user", "xoxb-": "bot"}.get(prefix, "unknown")
+    return {"xoxp-": "user", "xoxb-": "bot", "xapp-": "app"}.get(prefix, "unknown")
 
 
 class Client:
@@ -121,7 +121,7 @@ class Client:
                     f"no Slack token at {self.token_source}; run `slack login`, set "
                     f"${TOKEN_ENV} or ${TOKEN_FILE_ENV}, or pass --token-file"
                 ) from None
-        if not self._token.startswith("xox"):
+        if not self._token.startswith(("xox", "xapp-")):
             raise SlackError(f"{self.token_source} does not contain a Slack token")
         return self._token
 
