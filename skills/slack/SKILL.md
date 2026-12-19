@@ -5,9 +5,9 @@ description: Read, search, summarize, draft, and send Slack messages with the `s
 
 # Slack
 
-The `slack` command is on `PATH` and already has a token. Run `slack help` for
-the commands and `slack help <command>` for flags. Take flags from the help, not
-from memory.
+The `slack` command is on `PATH` and already has a token. The commands below
+cover most work as written. For any other command or flag, run
+`slack help <command>` first rather than guessing.
 
 When it matters whose account you act as, run `slack whoami`. It shows the
 account and whether the token is a user token or a bot token. With a bot token
@@ -18,13 +18,15 @@ Most used:
 
 ```text
 slack thread <permalink>                 whole thread, even from a reply link
-slack history <#chan|@user> --since 1d   oldest first; --all, --replies, --until
-slack search '<query>' [--count N]       in:#chan from:@user after:YYYY-MM-DD ...
+slack history <#chan|@user> --since 1d   oldest first; --limit N, --all, --replies, --until
+slack search '<query>' [--count N]       newest first; in:#chan from:@user after:YYYY-MM-DD ...
 slack search '<question>' --sort score --context   relevance ranking, with nearby messages
 slack unreads [--channel C] [--limit N]
 slack file <F-ID|permalink>              text prints; other files save to a path
 slack user <name|email>                  prints the <@U...> mention to use
 slack send <dest> --file F --dry-run     then the same without --dry-run
+slack send --thread <permalink> --file F --dry-run   reply in that message's thread
+slack react <permalink> <emoji-name>     --remove takes it back
 ```
 
 ## Reading
