@@ -33,7 +33,8 @@ slack send <dest> --file F --dry-run     then the same without --dry-run
   `⏎` is a line break. `--long` prints multi-line bodies.
 - Add `--json` to any read command for normalized JSON (rendered `text`,
   `author`, `files`, `reactions`, `reply_count`, `permalink`). Prefer it over
-  parsing text.
+  parsing text. The rows sit under a named key: `.messages` for `history` and
+  `thread`, `.matches` for `search`, `.conversations` for `unreads`.
 - Bot and alert content from blocks and attachments is already in `text`.
   Files show as `[file F… "name" mimetype url]`; fetch one with
   `slack file <F-ID>` and read the saved path for images. Canvases:
